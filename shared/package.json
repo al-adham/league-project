@@ -1,0 +1,7 @@
+{
+  "name": "@leagueplay/shared",
+  "version": "0.1.0",
+  "private": true,
+  "types": "src/types.ts",
+  "main": "src/types.ts"
+}

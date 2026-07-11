@@ -1,0 +1,20 @@
+node_modules/
+dist/
+build/
+*.log
+.env
+.env.local
+.DS_Store
+coverage/
+.vite/
+.playwright-mcp/
+
+# local screenshot artifacts (repo root only — client/public assets are untouched)
+/*.png
+/*.jpg
+
+# local tool config
+.claude/
+
+# user-uploaded profile media (local dev storage)
+server/uploads/

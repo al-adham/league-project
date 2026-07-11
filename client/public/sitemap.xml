@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://leagueplay.gg/</loc><priority>1.0</priority></url>
+  <url><loc>https://leagueplay.gg/ladders</loc><priority>0.9</priority></url>
+  <url><loc>https://leagueplay.gg/leaderboards</loc><priority>0.7</priority></url>
+  <url><loc>https://leagueplay.gg/seasons</loc><priority>0.6</priority></url>
+  <url><loc>https://leagueplay.gg/login</loc><priority>0.4</priority></url>
+  <url><loc>https://leagueplay.gg/register</loc><priority>0.5</priority></url>
+  <url><loc>https://leagueplay.gg/terms</loc><priority>0.2</priority></url>
+  <url><loc>https://leagueplay.gg/privacy</loc><priority>0.2</priority></url>
+  <url><loc>https://leagueplay.gg/refund-policy</loc><priority>0.2</priority></url>
+</urlset>
