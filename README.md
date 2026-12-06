@@ -1,6 +1,6 @@
 # LeaguePlay
 
-A GameBattles-style competitive gaming ladder platform for PC custom-client CoD
+A competitive gaming ladder platform for PC custom-client CoD
 (BOIII, IW7x, Plutonium, etc). Teams register → join ladders → challenge each
 other → post match results → ELO rankings update.
 
