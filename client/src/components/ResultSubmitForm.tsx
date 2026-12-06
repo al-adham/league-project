@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAnalyzeScoreboard, useSubmitResult } from "@/api/hooks";
 import { errMessage } from "@/api/client";
 import { ErrorNote } from "./primitives";
@@ -19,8 +19,16 @@ export function ResultSubmitForm({ match }: { match: Match }) {
   const [preview, setPreview] = useState<string | null>(null);
   const [aiNote, setAiNote] = useState<{ confidence: string; reasoning: string } | null>(null);
 
+  // Release the previous preview blob whenever it's replaced or we unmount.
+  useEffect(() => {
+    if (!preview) return;
+    return () => URL.revokeObjectURL(preview);
+  }, [preview]);
+
   async function onPickPhoto(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    // Reset so picking the same file again still fires onChange.
+    e.target.value = "";
     if (!file) return;
     setError("");
     setAiNote(null);
@@ -30,7 +38,12 @@ export function ResultSubmitForm({ match }: { match: Match }) {
       setProof(result.proof_url);
       if (result.score_challenger) setScoreC(result.score_challenger);
       if (result.score_challenged) setScoreD(result.score_challenged);
-      if (result.winner_team_id) setWinner(result.winner_team_id);
+      // Only trust an AI-picked winner that is actually one of the two teams.
+      if (
+        result.winner_team_id === match.challenger_team_id ||
+        result.winner_team_id === match.challenged_team_id
+      )
+        setWinner(result.winner_team_id);
       setAiNote({ confidence: result.confidence, reasoning: result.reasoning });
     } catch (e) {
       setError(errMessage(e));
@@ -182,6 +195,7 @@ function WinnerBtn({
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       className={`border px-3 py-2 text-left font-mono text-xs uppercase tracking-wide ${
         active ? "border-accent bg-accent text-ink" : "border-line text-paper hover:border-accent"

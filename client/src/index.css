@@ -135,10 +135,6 @@
     opacity: 0.6;
   }
 
-  .glitch-title {
-    text-shadow: none;
-  }
-
   /* Hairline grid backdrop (rarely used). */
   .grid-backdrop {
     background-image: linear-gradient(theme("colors.line") 1px, transparent 1px),
@@ -148,50 +144,8 @@
 }
 
 /* ============================================================================
-   ANIMATION SYSTEM — glitch, scroll reveal, hud brackets, loader, cursor, nav
+   ANIMATION SYSTEM — hud brackets, loader, nav
    ========================================================================== */
-
-/* --- Glitch text (corrupt-signal RGB split + clip-path slices) ----------- */
-@keyframes glitch-slice {
-  0% { clip-path: inset(40% 0 38% 0); transform: translate(-2px, 0); }
-  20% { clip-path: inset(8% 0 75% 0); transform: translate(2px, 0); }
-  40% { clip-path: inset(70% 0 12% 0); transform: translate(-1px, 0); }
-  60% { clip-path: inset(28% 0 52% 0); transform: translate(2px, 0); }
-  80% { clip-path: inset(60% 0 20% 0); transform: translate(-2px, 0); }
-  100% { clip-path: inset(15% 0 70% 0); transform: translate(1px, 0); }
-}
-.glitch {
-  position: relative;
-  display: inline-block;
-}
-.glitch[data-text]::before,
-.glitch[data-text]::after {
-  content: attr(data-text);
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0;
-  background: inherit;
-}
-/* Glitch flash retired for the yeezy pass — text stays still. */
-.glitch.is-glitching::before,
-.glitch.is-glitching::after {
-  opacity: 0;
-  animation: none;
-}
-
-/* --- Scroll reveal (Intersection Observer toggles .in) ------------------- */
-.reveal {
-  opacity: 0;
-  transform: translateY(40px);
-  transition: opacity 0.5s steps(6), transform 0.5s steps(6);
-}
-.reveal.from-left { transform: translate(-48px, 16px); }
-.reveal.from-right { transform: translate(48px, 16px); }
-.reveal.in {
-  opacity: 1;
-  transform: translate(0, 0);
-}
 
 /* --- Animated HUD corner brackets: draw inward -> outward on load -------- */
 @keyframes bracket-draw {
@@ -266,32 +220,6 @@
   background: theme("colors.ink");
 }
 
-/* --- Custom cursor elements --------------------------------------------- */
-.cursor-cross,
-.cursor-dot {
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: 10000;
-  pointer-events: none;
-  will-change: transform;
-}
-.cursor-cross {
-  width: 16px;
-  height: 16px;
-  margin: -8px 0 0 -8px;
-  transition: transform 0.12s steps(3);
-}
-.cursor-dot {
-  width: 5px;
-  height: 5px;
-  margin: -2.5px 0 0 -2.5px;
-  background: theme("colors.teal");
-}
-body.cursor-hot .cursor-cross {
-  transform: translate(var(--cx, 0), var(--cy, 0)) scale(1.6) rotate(45deg);
-}
-
 /* --- Live status dot ----------------------------------------------------- */
 @keyframes pulse-dot {
   0%, 100% { opacity: 1; box-shadow: 0 0 0 0 theme("colors.acid"); }
@@ -313,17 +241,5 @@ body.cursor-hot .cursor-cross {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
-  }
-  .reveal {
-    opacity: 1 !important;
-    transform: none !important;
-  }
-  body.cursor-on,
-  body.cursor-on * {
-    cursor: auto !important;
-  }
-  .cursor-cross,
-  .cursor-dot {
-    display: none !important;
   }
 }

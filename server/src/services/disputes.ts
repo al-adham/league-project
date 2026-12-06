@@ -4,6 +4,7 @@ import { pool, query, queryOne, withTransaction } from "../db/pool.js";
 import { isTeamPremium } from "./premium.js";
 import { finalizeMatch } from "./matchResolution.js";
 import { notifyTeam } from "./notifications.js";
+import { opponentOf } from "./matchSides.js";
 
 const VOTE_WINDOW_HOURS = 24;
 const VOTE_MAJORITY = 0.6;
@@ -156,13 +157,18 @@ export async function resolveDispute(
       { id: dispute.match_id }
     );
     const match = matchRows[0];
-    const loserTeamId =
-      winnerTeamId === match.challenger_team_id
-        ? match.challenged_team_id
-        : match.challenger_team_id;
+    const loserTeamId = opponentOf(match as never, winnerTeamId);
 
-    if (match.status !== "completed")
+    // completed_at is only ever set by finalizeMatch, so it marks a match whose
+    // ratings/records were already applied (e.g. a dispute filed on a completed
+    // match before that was blocked). Never apply them twice — just restore
+    // the completed status.
+    if (match.completed_at == null)
       await finalizeMatch(conn, match as never, winnerTeamId, loserTeamId);
+    else if (match.status !== "completed")
+      await conn.query(`UPDATE matches SET status = 'completed' WHERE id = :id`, {
+        id: match.id,
+      });
 
     await conn.query(
       `UPDATE disputes SET status = 'resolved', resolution = :res,

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMyMatches } from "@/api/hooks";
 import { MatchCard } from "@/components/MatchCard";
-import { SectionLabel, Skeleton } from "@/components/primitives";
+import { EmptyState, SectionLabel, Skeleton } from "@/components/primitives";
 import type { Match, MatchStatus } from "@shared/types";
 
 const TABS: { key: string; label: string; statuses: MatchStatus[] }[] = [
@@ -68,9 +68,9 @@ export default function Matches() {
             <MatchCard key={m.id} match={m} />
           ))}
           {shown.length === 0 && (
-            <div className="md:col-span-2 border border-line bg-surface px-4 py-10 text-center font-mono text-xs text-muted">
+            <EmptyState className="md:col-span-2 py-10">
               Nothing here.
-            </div>
+            </EmptyState>
           )}
         </div>
       )}

@@ -65,6 +65,8 @@ export interface Team {
   losses: number;
   rating: number;
   created_at: string;
+  /** The requesting user's role on this team (only on /users/me teams). */
+  my_role?: Role;
 }
 
 export interface TeamMember {

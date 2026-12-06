@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useAdminSeasons, useSeasonAdminActions } from "@/api/hooks";
 import { useAuth } from "@/store/auth";
 import { errMessage } from "@/api/client";
-import { ErrorNote, SectionLabel, Skeleton, Th } from "@/components/primitives";
+import { ErrorNote, Field, SectionLabel, Skeleton, Th } from "@/components/primitives";
 
 function slugify(name: string) {
   return name
@@ -35,6 +35,14 @@ export default function AdminSeasons() {
 
   const submit = async () => {
     setErr("");
+    if (!name.trim() || !startsAt || !endsAt) {
+      setErr("Name, start and end are required");
+      return;
+    }
+    if (new Date(endsAt).getTime() <= new Date(startsAt).getTime()) {
+      setErr("End must be after start");
+      return;
+    }
     try {
       await create.mutateAsync({
         name,
@@ -146,15 +154,6 @@ export default function AdminSeasons() {
           </table>
         </div>
       )}
-    </div>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <div className="mb-1 font-mono text-[10px] uppercase tracking-[0.2em] text-muted">{label}</div>
-      {children}
     </div>
   );
 }

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useAdminDisputes, useResolveDispute } from "@/api/hooks";
 import { useAuth } from "@/store/auth";
 import { errMessage } from "@/api/client";
-import { ErrorNote, SectionLabel, Skeleton } from "@/components/primitives";
+import { EmptyState, ErrorNote, Skeleton } from "@/components/primitives";
 import type { Dispute } from "@shared/types";
 
 export default function AdminDisputes() {
@@ -26,9 +26,9 @@ export default function AdminDisputes() {
       {isLoading ? (
         <Skeleton className="h-64" />
       ) : (disputes ?? []).length === 0 ? (
-        <div className="border border-line bg-surface px-4 py-10 text-center font-mono text-xs text-muted">
+        <EmptyState>
           No open disputes. Nice and quiet.
-        </div>
+        </EmptyState>
       ) : (
         <div className="space-y-4">
           {(disputes ?? []).map((d) => (
@@ -54,8 +54,8 @@ function DisputeRow({
 
   const doResolve = (winnerTeamId: number) => async () => {
     onError("");
-    if (!resolution) {
-      onError("Add a resolution note before resolving");
+    if (resolution.trim().length < 3) {
+      onError("Add a resolution note (3+ characters) before resolving");
       return;
     }
     try {

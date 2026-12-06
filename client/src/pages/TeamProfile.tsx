@@ -11,7 +11,7 @@ import {
 import { RecordTimeline } from "@/components/chartsLazy";
 import { useAuth } from "@/store/auth";
 import { errMessage } from "@/api/client";
-import { ErrorNote, SectionLabel, Skeleton, Th } from "@/components/primitives";
+import { EmptyState, ErrorNote, SectionLabel, Skeleton, Th } from "@/components/primitives";
 import { MatchCard } from "@/components/MatchCard";
 import type { Match } from "@shared/types";
 
@@ -39,9 +39,11 @@ export default function TeamProfile() {
   async function sendInvite() {
     setError("");
     setNotice("");
+    const name = username.trim();
+    if (!name) return;
     try {
-      await invite.mutateAsync(username);
-      setNotice(`Invited ${username}`);
+      await invite.mutateAsync(name);
+      setNotice(`Invited ${name}`);
       setUsername("");
     } catch (e) {
       setError(errMessage(e));
@@ -125,7 +127,16 @@ export default function TeamProfile() {
                   <td className="px-3 py-2 text-right">
                     {m.role !== "owner" && m.user_id !== me?.id && (
                       <button
-                        onClick={() => kick.mutate(m.user_id)}
+                        disabled={kick.isPending}
+                        onClick={() => {
+                          if (!confirm(`Remove ${m.username} from ${team.name}?`)) return;
+                          setError("");
+                          setNotice("");
+                          kick
+                            .mutateAsync(m.user_id)
+                            .then(() => setNotice(`Removed ${m.username}`))
+                            .catch((e) => setError(errMessage(e)));
+                        }}
                         className="font-mono text-[10px] uppercase text-status-disputed hover:underline"
                       >
                         Kick
@@ -195,9 +206,9 @@ export default function TeamProfile() {
           <MatchCard key={m.id} match={m} />
         ))}
         {(team.recentMatches as Match[])?.length === 0 && (
-          <div className="md:col-span-2 border border-line bg-surface px-4 py-8 text-center font-mono text-xs text-muted">
+          <EmptyState className="md:col-span-2 py-8">
             No matches yet.
-          </div>
+          </EmptyState>
         )}
       </div>
     </div>

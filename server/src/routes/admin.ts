@@ -48,6 +48,7 @@ router.post(
       id: disputeId,
     });
     if (!dispute) throw notFound("Dispute not found");
+    if (dispute.status === "resolved") throw conflict("Dispute is already resolved");
 
     const match = await queryOne<RowDataPacket>(`SELECT * FROM matches WHERE id = :id`, {
       id: dispute.match_id,

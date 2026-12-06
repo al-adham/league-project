@@ -9,13 +9,14 @@ export default function DisputeDetail() {
   const { id } = useParams();
   const disputeId = Number(id);
   const user = useAuth((s) => s.user);
-  const { data: dispute, isLoading } = useDisputeTicket(disputeId);
+  const { data: dispute, isLoading, isError } = useDisputeTicket(disputeId);
   const { data: me } = useMe(!!user);
   const { vote, respond } = useDisputeActions(disputeId);
   const [err, setErr] = useState("");
   const [response, setResponse] = useState("");
   const [proof, setProof] = useState("");
 
+  if (isError && !dispute) return <div className="font-mono text-muted">Dispute not found.</div>;
   if (isLoading || !dispute) return <Skeleton className="h-64" />;
 
   const tally = dispute.tally;
@@ -26,6 +27,7 @@ export default function DisputeDetail() {
   const isOpponent =
     inMatch && !myTeamIds.has(dispute.filed_by_team_id);
   const votingOpen = dispute.status === "voting";
+  const resolved = dispute.status === "resolved";
 
   const doVote = (teamId: number) => async () => {
     setErr("");
@@ -82,7 +84,7 @@ export default function DisputeDetail() {
       </div>
 
       {/* Opponent response form */}
-      {isOpponent && !dispute.opponent_response && (
+      {isOpponent && !dispute.opponent_response && !resolved && (
         <div className="card mt-6 p-5">
           <SectionLabel>Submit your response</SectionLabel>
           <textarea
@@ -97,7 +99,11 @@ export default function DisputeDetail() {
             value={proof}
             onChange={(e) => setProof(e.target.value)}
           />
-          <button className="btn btn-accent" disabled={!response || respond.isPending} onClick={submitResponse}>
+          <button
+            className="btn btn-accent"
+            disabled={response.trim().length < 3 || respond.isPending}
+            onClick={submitResponse}
+          >
             {respond.isPending ? "Submitting…" : "Submit Response"}
           </button>
         </div>
@@ -123,12 +129,14 @@ export default function DisputeDetail() {
               <div className="flex gap-2">
                 <button
                   className={`btn btn-sm flex-1 ${tally.my_vote === dispute.challenger_team_id ? "btn-accent" : "btn-ghost"}`}
+                  disabled={vote.isPending}
                   onClick={doVote(dispute.challenger_team_id!)}
                 >
                   <span>Vote {dispute.challenger_name}</span>
                 </button>
                 <button
                   className={`btn btn-sm flex-1 ${tally.my_vote === dispute.challenged_team_id ? "btn-accent" : "btn-ghost"}`}
+                  disabled={vote.isPending}
                   onClick={doVote(dispute.challenged_team_id!)}
                 >
                   <span>Vote {dispute.challenged_name}</span>

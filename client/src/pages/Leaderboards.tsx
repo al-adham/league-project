@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useLeaderboard, usePotw } from "@/api/hooks";
 import { SeasonPicker } from "@/components/SeasonPicker";
 import { LeaderboardBars } from "@/components/chartsLazy";
-import { SectionLabel, Skeleton, Th } from "@/components/primitives";
+import { EmptyState, SectionLabel, Skeleton, Th } from "@/components/primitives";
 
 const TABS = [
   { key: "wins", label: "Most Wins", valueLabel: "Wins", secondaryLabel: "Losses" },
@@ -64,9 +64,9 @@ function BoardTable({
   const rows = data?.rows ?? [];
   if (rows.length === 0)
     return (
-      <div className="border border-line bg-surface px-4 py-10 text-center font-mono text-xs text-muted">
+      <EmptyState>
         No data yet.
-      </div>
+      </EmptyState>
     );
 
   return (
@@ -119,9 +119,9 @@ function PotwTable() {
   const rows = data ?? [];
   if (rows.length === 0)
     return (
-      <div className="border border-line bg-surface px-4 py-10 text-center font-mono text-xs text-muted">
+      <EmptyState>
         No Player of the Week has been crowned yet. Winners are picked every Monday.
-      </div>
+      </EmptyState>
     );
   const [current, ...past] = rows;
 

@@ -1,9 +1,11 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMatches, useOpenChallengeActions, useTeam } from "@/api/hooks";
 import { errMessage } from "@/api/client";
 import { GAME_MODES } from "@/pages/MatchFinder";
 import type { Ladder } from "@shared/types";
+import { Field } from "@/components/primitives";
+import { parseRuleset, regionLabel } from "@/lib/format";
 
 type Step = 1 | 2 | 3;
 
@@ -57,14 +59,8 @@ export function CreateMatchWizard({
   const modeOptions = GAME_MODES.includes(gameMode) ? GAME_MODES : [gameMode, ...GAME_MODES];
   const mapPool = ladder.map_pool ?? [];
 
-  let ruleset: Record<string, unknown> | null = null;
-  try {
-    ruleset = ladder.ruleset ? JSON.parse(ladder.ruleset) : null;
-  } catch {
-    ruleset = null;
-  }
+  const ruleset = parseRuleset(ladder);
   const scoreLimit = ruleset?.rounds_to_win ? `${ruleset.rounds_to_win} rounds` : "Ladder default";
-  const regionLabel = ladder.region === "EU" ? "Europe" : ladder.region === "NA" ? "North America" : "—";
 
   const toggleMap = (m: string) =>
     setMaps((c) => (c.includes(m) ? c.filter((x) => x !== m) : [...c, m]));
@@ -72,6 +68,11 @@ export function CreateMatchWizard({
     setLineup((c) => (c.includes(uid) ? c.filter((x) => x !== uid) : [...c, uid]));
 
   const rosterValid = lineup.length >= 1 && lineup.length <= teamSize;
+  // "Scheduled" needs an actual future time; otherwise it silently posted as
+  // an unscheduled challenge with a 3h expiry.
+  const scheduleValid =
+    startMode === "now" || (!!scheduled && new Date(scheduled).getTime() > Date.now());
+  const ttlMinutes = Math.min(180, Math.max(5, Math.round(ttl) || 30));
 
   const enroll = async () => {
     setErr("");
@@ -85,7 +86,7 @@ export function CreateMatchWizard({
         map_set: maps.length ? maps : undefined,
         scheduled_at:
           startMode === "scheduled" && scheduled ? new Date(scheduled).toISOString() : undefined,
-        ttl_minutes: startMode === "now" ? ttl : 180,
+        ttl_minutes: startMode === "now" ? ttlMinutes : 180,
       });
       onClose();
       navigate(`/ladders/${ladder.id}/finder`);
@@ -166,18 +167,27 @@ export function CreateMatchWizard({
                     <input
                       type="number"
                       value={ttl}
-                      onChange={(e) => setTtl(Number(e.target.value) || 30)}
+                      min={5}
+                      max={180}
+                      onChange={(e) => setTtl(Number(e.target.value))}
                       className="mx-1 w-16 border border-line bg-ink px-1 text-paper"
                     />{" "}
                     minutes or until accepted.
                   </p>
                 ) : (
-                  <input
-                    type="datetime-local"
-                    value={scheduled}
-                    onChange={(e) => setScheduled(e.target.value)}
-                    className="input mt-2"
-                  />
+                  <>
+                    <input
+                      type="datetime-local"
+                      value={scheduled}
+                      onChange={(e) => setScheduled(e.target.value)}
+                      className="input mt-2"
+                    />
+                    {!scheduleValid && (
+                      <p className="mt-1 font-mono text-[10px] text-status-disputed">
+                        Pick a start time in the future.
+                      </p>
+                    )}
+                  </>
                 )}
               </Field>
 
@@ -211,7 +221,7 @@ export function CreateMatchWizard({
               {/* Ladder-fixed rules, shown for context (not editable per match). */}
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Region">
-                  <div className="input flex items-center text-muted">{regionLabel}</div>
+                  <div className="input flex items-center text-muted">{regionLabel(ladder.region)}</div>
                 </Field>
                 <Field label="Score limit">
                   <div className="input flex items-center text-muted">{scoreLimit}</div>
@@ -324,7 +334,11 @@ export function CreateMatchWizard({
           {step < 3 ? (
             <button
               className="btn btn-accent"
-              disabled={hasActiveMatch || (step === 2 && !rosterValid)}
+              disabled={
+                hasActiveMatch ||
+                (step === 1 && !scheduleValid) ||
+                (step === 2 && !rosterValid)
+              }
               onClick={() => setStep((step + 1) as Step)}
             >
               <span>Continue</span>
@@ -332,7 +346,7 @@ export function CreateMatchWizard({
           ) : (
             <button
               className="btn btn-accent"
-              disabled={post.isPending || hasActiveMatch}
+              disabled={post.isPending || hasActiveMatch || !scheduleValid || !rosterValid}
               onClick={enroll}
             >
               <span>{post.isPending ? "Enrolling…" : "Enroll"}</span>
@@ -341,14 +355,5 @@ export function CreateMatchWizard({
         </div>
       </div>
     </div>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="block">
-      <div className="mb-1 font-mono text-[10px] uppercase tracking-[0.18em] text-muted">{label}</div>
-      {children}
-    </label>
   );
 }

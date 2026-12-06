@@ -8,7 +8,8 @@ import {
 } from "@/api/hooks";
 import { useAuth } from "@/store/auth";
 import { MatchCard } from "@/components/MatchCard";
-import { SectionLabel, Skeleton } from "@/components/primitives";
+import { errMessage } from "@/api/client";
+import { EmptyState, SectionLabel, Skeleton } from "@/components/primitives";
 
 export default function Dashboard() {
   const user = useAuth((s) => s.user);
@@ -20,7 +21,7 @@ export default function Dashboard() {
 
   const upcoming = (matches ?? [])
     .filter((m) =>
-      ["pending", "accepted", "in_progress", "awaiting_results"].includes(m.status)
+      ["pending", "accepted", "in_progress", "awaiting_results", "disputed"].includes(m.status)
     )
     .slice(0, 5);
 
@@ -45,7 +46,7 @@ export default function Dashboard() {
           {isLoading ? (
             <Skeleton className="h-24" />
           ) : (me?.teams ?? []).length === 0 ? (
-            <Empty text="You're not on any team yet." />
+            <EmptyState className="py-8">You're not on any team yet.</EmptyState>
           ) : (
             <div className="space-y-2">
               {me!.teams.map((t) => (
@@ -66,8 +67,13 @@ export default function Dashboard() {
         {/* Invites */}
         <section>
           <SectionLabel>Pending Invites</SectionLabel>
+          {respond.isError && (
+            <div className="mb-2 font-mono text-xs text-status-disputed">
+              {errMessage(respond.error)}
+            </div>
+          )}
           {(invites ?? []).length === 0 ? (
-            <Empty text="No pending invites." />
+            <EmptyState className="py-8">No pending invites.</EmptyState>
           ) : (
             <div className="space-y-2">
               {invites!.map((inv) => (
@@ -79,12 +85,14 @@ export default function Dashboard() {
                   <div className="flex gap-2">
                     <button
                       className="btn btn-accent"
+                      disabled={respond.isPending}
                       onClick={() => respond.mutate({ id: inv.id, action: "accept" })}
                     >
                       Accept
                     </button>
                     <button
                       className="btn btn-ghost"
+                      disabled={respond.isPending}
                       onClick={() => respond.mutate({ id: inv.id, action: "decline" })}
                     >
                       Decline
@@ -100,7 +108,7 @@ export default function Dashboard() {
         <section>
           <SectionLabel>Active Matches</SectionLabel>
           {upcoming.length === 0 ? (
-            <Empty text="No active matches." />
+            <EmptyState className="py-8">No active matches.</EmptyState>
           ) : (
             <div className="space-y-2">
               {upcoming.map((m) => (
@@ -114,7 +122,7 @@ export default function Dashboard() {
         <section>
           <SectionLabel>Recent Activity</SectionLabel>
           {(notifs?.notifications ?? []).length === 0 ? (
-            <Empty text="No recent activity." />
+            <EmptyState className="py-8">No recent activity.</EmptyState>
           ) : (
             <div className="card divide-y divide-line">
               {notifs!.notifications.slice(0, 6).map((n) => (
@@ -129,14 +137,6 @@ export default function Dashboard() {
           )}
         </section>
       </div>
-    </div>
-  );
-}
-
-function Empty({ text }: { text: string }) {
-  return (
-    <div className="border border-line bg-surface px-4 py-8 text-center font-mono text-xs text-muted">
-      {text}
     </div>
   );
 }

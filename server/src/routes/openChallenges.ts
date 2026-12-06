@@ -17,6 +17,7 @@ import { recomputeRanks } from "../services/matchResolution.js";
 import { startVeto } from "../services/veto.js";
 import { openChallengeCap } from "../services/premium.js";
 import type { OpenChallenge } from "@shared/types.js";
+import { hasActiveMatch } from "../services/matchSides.js";
 
 const router = Router();
 
@@ -66,7 +67,13 @@ const postSchema = z.object({
   min_opponent_rating: z.number().int().min(0).optional(),
   max_opponent_rating: z.number().int().min(0).optional(),
   ttl_minutes: z.number().int().min(5).max(180).optional(),
-});
+}).refine(
+  (b) =>
+    b.min_opponent_rating === undefined ||
+    b.max_opponent_rating === undefined ||
+    b.min_opponent_rating <= b.max_opponent_rating,
+  { message: "min_opponent_rating must not exceed max_opponent_rating" }
+);
 
 router.post(
   "/",
@@ -120,13 +127,7 @@ router.post(
       throw badRequest(`Max ${cap} open challenges reached${cap === 3 ? " (upgrade to Premium for 10)" : ""}`);
 
     // Cannot post while in an active match on this ladder.
-    const active = await queryOne<RowDataPacket>(
-      `SELECT 1 FROM matches
-       WHERE ladder_id = :ladder AND status IN ('in_progress','awaiting_results','disputed')
-         AND (challenger_team_id = :team OR challenged_team_id = :team) LIMIT 1`,
-      { ladder: ladder_id, team: team_id }
-    );
-    if (active) throw conflict("Resolve your active match before posting availability");
+    if (await hasActiveMatch(ladder_id, team_id)) throw conflict("Resolve your active match before posting availability");
 
     const result = await execute(
       `INSERT INTO open_challenges
@@ -187,14 +188,13 @@ router.post(
       // Same guards as a direct challenge: new-ladder cooldown (premium skips)
       // and no accepting while the team already has an active match here.
       await assertInstantEligible(req.user!.sub, acceptingTeamId, oc.ladder_id);
-      const [activeRows] = await conn.query<RowDataPacket[]>(
-        `SELECT 1 FROM matches
-         WHERE ladder_id = :ladder AND status IN ('in_progress','awaiting_results','disputed')
-           AND (challenger_team_id = :team OR challenged_team_id = :team) LIMIT 1`,
-        { ladder: oc.ladder_id, team: acceptingTeamId }
-      );
-      if (activeRows.length > 0)
+      if (await hasActiveMatch(oc.ladder_id, acceptingTeamId, conn))
         throw conflict("Resolve your active match before accepting a challenge");
+
+      // The poster may have entered another match since posting (e.g. one of
+      // their other open posts was accepted) — don't stack a second live match.
+      if (await hasActiveMatch(oc.ladder_id, oc.team_id, conn))
+        throw conflict("That team is already in a live match on this ladder");
 
       // Honour the poster's rating filter.
       const myRating = await ladderRating(oc.ladder_id, acceptingTeamId);
@@ -240,6 +240,14 @@ router.post(
         `UPDATE open_challenges SET status = 'accepted', accepted_by_team_id = :t, match_id = :m
          WHERE id = :id`,
         { t: acceptingTeamId, m: newMatchId, id }
+      );
+      // Both teams are now in a live match on this ladder, so any other open
+      // posts of theirs here can no longer be honoured — take them off the board.
+      await conn.query(
+        `UPDATE open_challenges SET status = 'cancelled'
+         WHERE ladder_id = :ladder AND status = 'open' AND id <> :id
+           AND team_id IN (:a, :b)`,
+        { ladder: oc.ladder_id, id, a: oc.team_id, b: acceptingTeamId }
       );
       await recomputeRanks(conn, oc.ladder_id);
       return newMatchId;

@@ -8,7 +8,7 @@ import {
   useUploadHeaderPhoto,
 } from "@/api/hooks";
 import { errMessage } from "@/api/client";
-import { ErrorNote, SectionLabel, Skeleton } from "@/components/primitives";
+import { ErrorNote, Field, SectionLabel, Skeleton } from "@/components/primitives";
 
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 
@@ -32,7 +32,9 @@ export default function Settings() {
     setErr("");
     setNotice("");
     try {
-      await updateMe.mutateAsync({ gamertag: gt || undefined });
+      // Send "" to clear it (the server maps blank to NULL).
+      await updateMe.mutateAsync({ gamertag: gt.trim() });
+      setGamertag(null);
       setNotice("Profile saved.");
     } catch (e) {
       setErr(errMessage(e));
@@ -210,15 +212,6 @@ function PhotoPicker({
       >
         <span>{pending ? "Uploading…" : "Choose File"}</span>
       </button>
-    </div>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <div className="mb-1 font-mono text-[10px] uppercase tracking-[0.18em] text-muted">{label}</div>
-      {children}
     </div>
   );
 }

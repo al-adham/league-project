@@ -19,7 +19,7 @@ interface TeamRow extends RowDataPacket, Team {}
 
 async function teamsForUser(userId: number): Promise<Team[]> {
   return query<TeamRow>(
-    `SELECT t.* FROM teams t
+    `SELECT t.*, tm.role AS my_role FROM teams t
      JOIN team_members tm ON tm.team_id = t.id
      WHERE tm.user_id = :userId
      ORDER BY t.created_at DESC`,
@@ -100,11 +100,13 @@ router.patch(
     const { gamertag, avatar_url, header_photo_url } = req.body;
     await execute(
       `UPDATE users SET
-         gamertag = COALESCE(:gamertag, gamertag),
+         gamertag = CASE WHEN :gamertag_set THEN NULLIF(TRIM(:gamertag), '') ELSE gamertag END,
          avatar_url = COALESCE(:avatar_url, avatar_url),
          header_photo_url = COALESCE(:header_photo_url, header_photo_url)
        WHERE id = :id`,
       {
+        // An empty string clears the gamertag; omitting it leaves it unchanged.
+        gamertag_set: gamertag !== undefined ? 1 : 0,
         gamertag: gamertag ?? null,
         avatar_url: avatar_url ?? null,
         header_photo_url: header_photo_url ?? null,

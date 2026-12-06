@@ -28,9 +28,10 @@ export function useRealtime() {
       try {
         const msg = JSON.parse(event.data);
         if (msg.kind === "notification") {
-          qc.invalidateQueries({ queryKey: ["notifications"] });
-          qc.invalidateQueries({ queryKey: ["matches"] });
-          qc.invalidateQueries({ queryKey: ["invites"] });
+          // Notifications fire on match/veto/dispute/team changes — refresh any
+          // open detail views too, not just the lists.
+          for (const key of ["notifications", "matches", "match", "veto", "dispute", "invites", "me"])
+            qc.invalidateQueries({ queryKey: [key] });
         }
       } catch {
         /* ignore malformed frames */

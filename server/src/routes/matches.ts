@@ -13,8 +13,9 @@ import {
   forbidden,
   notFound,
 } from "../util/http.js";
-import { hasTeamRole, getMemberRole } from "../services/teams.js";
-import { httpUrl } from "../util/zod.js";
+import { hasTeamRole } from "../services/teams.js";
+import { opponentOf, userTeamInMatch } from "../services/matchSides.js";
+import { proofUrl } from "../util/zod.js";
 import { notifyTeam } from "../services/notifications.js";
 import { tryResolveMatch } from "../services/matchResolution.js";
 import {
@@ -236,10 +237,13 @@ router.post(
     const id = Number(req.params.id);
     const match = await requireChallengedRole(id, req.user!.sub);
     if (match.status !== "pending") throw badRequest("Challenge is not pending");
-    await execute(
-      `UPDATE matches SET status = 'in_progress', accepted_at = CURRENT_TIMESTAMP WHERE id = :id`,
+    // Conditional update so a double-click / concurrent decline can't both win.
+    const claimed = await execute(
+      `UPDATE matches SET status = 'in_progress', accepted_at = CURRENT_TIMESTAMP
+       WHERE id = :id AND status = 'pending'`,
       { id }
     );
+    if (claimed.affectedRows === 0) throw conflict("Challenge is no longer pending");
     if (req.body.lineup?.length)
       await setLineup(id, match.challenged_team_id, req.body.lineup);
     await startVeto(id);
@@ -335,7 +339,11 @@ router.post(
     const id = Number(req.params.id);
     const match = await requireChallengedRole(id, req.user!.sub);
     if (match.status !== "pending") throw badRequest("Challenge is not pending");
-    await execute(`UPDATE matches SET status = 'declined' WHERE id = :id`, { id });
+    const declined = await execute(
+      `UPDATE matches SET status = 'declined' WHERE id = :id AND status = 'pending'`,
+      { id }
+    );
+    if (declined.affectedRows === 0) throw conflict("Challenge is no longer pending");
     await notifyTeam(match.challenger_team_id, "challenge_declined", { match_id: id });
     res.json(await getMatchOrThrow(id));
   })
@@ -350,7 +358,11 @@ router.post(
     if (!(await hasTeamRole(match.challenger_team_id, req.user!.sub, ["owner", "captain"])))
       throw forbidden("Must be owner/captain of the challenging team");
     if (match.status !== "pending") throw badRequest("Can only cancel a pending challenge");
-    await execute(`UPDATE matches SET status = 'cancelled' WHERE id = :id`, { id });
+    const cancelled = await execute(
+      `UPDATE matches SET status = 'cancelled' WHERE id = :id AND status = 'pending'`,
+      { id }
+    );
+    if (cancelled.affectedRows === 0) throw conflict("Challenge is no longer pending");
     res.json(await getMatchOrThrow(id));
   })
 );
@@ -372,10 +384,7 @@ router.post(
       throw badRequest("Match is not ready for results");
     if (!req.file) throw badRequest("Scoreboard image is required");
 
-    const onEitherTeam =
-      (await getMemberRole(match.challenger_team_id, userId)) ||
-      (await getMemberRole(match.challenged_team_id, userId));
-    if (!onEitherTeam) throw forbidden("You are not on either team");
+    if (!(await userTeamInMatch(match, userId))) throw forbidden("You are not on either team");
 
     const proof_url = `/uploads/scoreboards/${req.file.filename}`;
     const mediaType = req.file.mimetype;
@@ -455,7 +464,7 @@ const resultSchema = z.object({
   winner_team_id: z.number().int().positive(),
   score_challenger: z.string().max(20).optional(),
   score_challenged: z.string().max(20).optional(),
-  proof_url: httpUrl(500).optional(),
+  proof_url: proofUrl(500).optional(),
   notes: z.string().max(2000).optional(),
 });
 
@@ -476,11 +485,7 @@ router.post(
       throw badRequest("Results cannot be submitted before the scheduled match time");
 
     // Which team is this user submitting for?
-    let submittingTeamId: number | null = null;
-    if (await getMemberRole(match.challenger_team_id, userId))
-      submittingTeamId = match.challenger_team_id;
-    else if (await getMemberRole(match.challenged_team_id, userId))
-      submittingTeamId = match.challenged_team_id;
+    const submittingTeamId = await userTeamInMatch(match, userId);
     if (!submittingTeamId) throw forbidden("You are not on either team");
 
     const { winner_team_id, score_challenger, score_challenged, proof_url, notes } = req.body;
@@ -513,11 +518,7 @@ router.post(
     );
 
     // Notify the opponent that a result landed.
-    const opponentTeamId =
-      submittingTeamId === match.challenger_team_id
-        ? match.challenged_team_id
-        : match.challenger_team_id;
-    await notifyTeam(opponentTeamId, "result_submitted", { match_id: id });
+    await notifyTeam(opponentOf(match, submittingTeamId), "result_submitted", { match_id: id });
 
     const status = await tryResolveMatch(id);
     res.json(await getMatchOrThrow(id).then((m) => ({ ...m, status })));
@@ -528,7 +529,7 @@ router.post(
 
 const disputeSchema = z.object({
   reason: z.string().min(3).max(2000),
-  proof_url: httpUrl(500).optional(),
+  proof_url: proofUrl(500).optional(),
 });
 
 router.post(
@@ -540,25 +541,38 @@ router.post(
     const userId = req.user!.sub;
     const match = await getMatchOrThrow(id);
 
-    let teamId: number | null = null;
-    if (await getMemberRole(match.challenger_team_id, userId)) teamId = match.challenger_team_id;
-    else if (await getMemberRole(match.challenged_team_id, userId)) teamId = match.challenged_team_id;
+    const teamId = await userTeamInMatch(match, userId);
     if (!teamId) throw forbidden("You are not on either team");
 
-    // Only a played-out match can be disputed — never a pending/declined/cancelled one,
-    // and never twice (an already-disputed match already has an open ticket).
-    if (!["in_progress", "awaiting_results", "completed"].includes(match.status))
-      throw badRequest("This match can't be disputed in its current state");
-    const openDispute = await queryOne<RowDataPacket>(
-      `SELECT id FROM disputes WHERE match_id = :id AND status <> 'resolved' LIMIT 1`,
-      { id }
-    );
-    if (openDispute) throw conflict("A dispute is already open for this match");
+    // Only a live match awaiting a verdict can be disputed — never a
+    // pending/declined/cancelled one, and never a completed one: its ratings and
+    // records are already applied, and resolving a dispute would apply them again.
+    // Check + insert + status flip run under one row lock so a concurrent result
+    // submission or second dispute can't slip in between.
+    const disputeId = await withTransaction(async (conn) => {
+      const [rows] = await conn.query<RowDataPacket[]>(
+        `SELECT status FROM matches WHERE id = :id FOR UPDATE`,
+        { id }
+      );
+      if (!["in_progress", "awaiting_results"].includes(rows[0]?.status))
+        throw badRequest("This match can't be disputed in its current state");
+      const [open] = await conn.query<RowDataPacket[]>(
+        `SELECT id FROM disputes WHERE match_id = :id AND status <> 'resolved' LIMIT 1`,
+        { id }
+      );
+      if (open.length) throw conflict("A dispute is already open for this match");
 
-    const disputeId = await withTransaction((conn) =>
-      createDispute(conn, id, teamId!, userId, req.body.reason, req.body.proof_url ?? null)
-    );
-    await execute(`UPDATE matches SET status = 'disputed' WHERE id = :id`, { id });
+      const newId = await createDispute(
+        conn,
+        id,
+        teamId,
+        userId,
+        req.body.reason,
+        req.body.proof_url ?? null
+      );
+      await conn.query(`UPDATE matches SET status = 'disputed' WHERE id = :id`, { id });
+      return newId;
+    });
     await notifyTeam(match.challenger_team_id, "match_disputed", { match_id: id });
     await notifyTeam(match.challenged_team_id, "match_disputed", { match_id: id });
     res.status(201).json({ id: disputeId });

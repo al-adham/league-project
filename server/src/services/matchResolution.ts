@@ -6,6 +6,7 @@ import { awardMatchXp } from "./xp.js";
 import { checkMilestoneTrophies } from "./trophies.js";
 import { createDispute } from "./disputes.js";
 import type { MatchStatus } from "@shared/types.js";
+import { opponentOf } from "./matchSides.js";
 
 interface MatchRow extends RowDataPacket {
   id: number;
@@ -90,10 +91,7 @@ export async function tryResolveMatch(matchId: number): Promise<MatchStatus> {
 
     // Agreement: finalize.
     const winnerTeamId = [...winners][0];
-    const loserTeamId =
-      winnerTeamId === match.challenger_team_id
-        ? match.challenged_team_id
-        : match.challenger_team_id;
+    const loserTeamId = opponentOf(match, winnerTeamId);
 
     await finalizeMatch(conn, match, winnerTeamId, loserTeamId);
     return "completed";
@@ -259,10 +257,7 @@ export async function forfeitMatch(
   forfeitTeamId: number,
   type: import("@shared/types.js").ForfeitType
 ): Promise<{ winnerDelta: number; loserDelta: number }> {
-  const winnerTeamId =
-    forfeitTeamId === match.challenger_team_id
-      ? match.challenged_team_id
-      : match.challenger_team_id;
+  const winnerTeamId = opponentOf(match, forfeitTeamId);
   await conn.query(
     `UPDATE matches SET forfeit_type = :type, forfeit_team_id = :team WHERE id = :id`,
     { type, team: forfeitTeamId, id: match.id }

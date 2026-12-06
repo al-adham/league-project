@@ -2,10 +2,13 @@ import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useDispute, useMatch, useMatchAction, useMe } from "@/api/hooks";
 import { errMessage } from "@/api/client";
+import { useAuth } from "@/store/auth";
 import { ResultSubmitForm } from "@/components/ResultSubmitForm";
 import { GameIcon } from "@/components/GameIcon";
 import { ErrorNote, SectionLabel, Skeleton, StatusBadge } from "@/components/primitives";
+import { canManageTeam } from "@/lib/teams";
 import type { MatchPlayer, MatchStatus } from "@shared/types";
+import { fmtDateTime, regionLabel } from "@/lib/format";
 
 const TIMELINE: { status: MatchStatus; label: string }[] = [
   { status: "pending", label: "Challenged" },
@@ -14,22 +17,22 @@ const TIMELINE: { status: MatchStatus; label: string }[] = [
   { status: "completed", label: "Completed" },
 ];
 
-function fmtStart(iso: string | null): string {
-  if (!iso) return "TBD";
-  const d = new Date(iso);
-  return d.toLocaleString(undefined, {
-    month: "short",
-    day: "2-digit",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
+// Statuses that aren't steps of their own map onto the step they sit at, so
+// the timeline still shows how far the match got.
+const TIMELINE_STEP: Partial<Record<MatchStatus, MatchStatus>> = {
+  accepted: "in_progress",
+  disputed: "awaiting_results",
+};
+
+const fmtStart = (iso: string | null) => (iso ? fmtDateTime(iso) : "TBD");
 
 export default function MatchDetail() {
   const { id } = useParams();
   const matchId = Number(id);
   const { data: match, isLoading } = useMatch(matchId);
-  const { data: me } = useMe();
+  const user = useAuth((s) => s.user);
+  // Public page: only ask for "me" when signed in (avoids 401 + refresh noise).
+  const { data: me } = useMe(!!user);
   const action = useMatchAction(matchId);
   const dispute = useDispute(matchId);
   const [error, setError] = useState("");
@@ -38,6 +41,11 @@ export default function MatchDetail() {
   const [showReport, setShowReport] = useState(false);
 
   const myTeamIds = useMemo(() => new Set((me?.teams ?? []).map((t) => t.id)), [me]);
+  // Accept/decline/cancel need owner/captain on that team (server-enforced).
+  const myManagedTeamIds = useMemo(
+    () => new Set((me?.teams ?? []).filter(canManageTeam).map((t) => t.id)),
+    [me]
+  );
 
   if (isLoading) return <Skeleton className="h-64" />;
   if (!match) return <div className="font-mono text-muted">Match not found.</div>;
@@ -45,6 +53,8 @@ export default function MatchDetail() {
   const onChallenger = myTeamIds.has(match.challenger_team_id);
   const onChallenged = myTeamIds.has(match.challenged_team_id);
   const onEitherTeam = onChallenger || onChallenged;
+  const managesChallenger = myManagedTeamIds.has(match.challenger_team_id);
+  const managesChallenged = myManagedTeamIds.has(match.challenged_team_id);
   const mySubmitted = (match.results ?? []).some((r) =>
     myTeamIds.has(r.submitting_team_id)
   );
@@ -69,17 +79,18 @@ export default function MatchDetail() {
     }
   }
 
-  const activeIdx = TIMELINE.findIndex((t) => t.status === match.status);
+  const timelineStatus = TIMELINE_STEP[match.status] ?? match.status;
+  const activeIdx = TIMELINE.findIndex((t) => t.status === timelineStatus);
   const bestOf = `BEST OF ${match.best_of}`;
   const modeLabel = match.game_mode || match.format || match.mode || `BO${match.best_of}`;
-  const canReport =
-    onEitherTeam &&
-    ["in_progress", "awaiting_results"].includes(match.status) &&
-    !mySubmitted;
-  // A match can only be disputed once, and only after it's been played out.
-  // (Backend rejects a second dispute on an already-disputed match.)
-  const canDispute =
-    onEitherTeam && ["awaiting_results", "completed"].includes(match.status);
+  const resultsOpen = ["in_progress", "awaiting_results"].includes(match.status);
+  // The server rejects results before the scheduled start.
+  const notStartedYet =
+    !!match.scheduled_at && new Date(match.scheduled_at).getTime() > Date.now();
+  const canReport = onEitherTeam && resultsOpen && !mySubmitted && !notStartedYet;
+  // Mirrors the server: only a live match (not yet completed) can be disputed,
+  // and only one dispute can be open at a time (filing flips it to "disputed").
+  const canDispute = onEitherTeam && resultsOpen;
 
   // Map a team id to its clan tag for human-readable result rows.
   const teamLabel = (teamId: number) =>
@@ -103,7 +114,7 @@ export default function MatchDetail() {
           )}
           {match.region && (
             <span className="absolute bottom-2 left-2 border border-line bg-ink/80 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-paper">
-              {match.region === "EU" ? "Europe" : "North America"}
+              {regionLabel(match.region)}
             </span>
           )}
         </div>
@@ -117,7 +128,7 @@ export default function MatchDetail() {
               <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11px] uppercase tracking-[0.1em] text-muted">
                 <span>{match.game}</span>
                 <span>· {match.platform}</span>
-                {match.region && <span>· {match.region === "EU" ? "Europe" : "North America"}</span>}
+                {match.region && <span>· {regionLabel(match.region)}</span>}
               </div>
             </div>
             <StatusBadge status={match.status} />
@@ -156,22 +167,40 @@ export default function MatchDetail() {
           <span>Leaderboard</span>
         </Link>
 
-        {match.status === "pending" && onChallenged && (
+        {match.status === "pending" && managesChallenged && (
           <>
-            <button className="btn btn-accent" onClick={() => run("accept")}>
+            <button
+              className="btn btn-accent"
+              disabled={action.isPending}
+              onClick={() => run("accept")}
+            >
               <span>Accept</span>
             </button>
-            <button className="btn btn-ghost" onClick={() => run("decline")}>
+            <button
+              className="btn btn-ghost"
+              disabled={action.isPending}
+              onClick={() => run("decline")}
+            >
               <span>Decline</span>
             </button>
           </>
         )}
-        {match.status === "pending" && onChallenger && (
-          <button className="btn btn-ghost ml-auto text-status-disputed" onClick={() => run("cancel")}>
-            <span>Request Cancel</span>
+        {match.status === "pending" && managesChallenger && (
+          <button
+            className="btn btn-ghost ml-auto text-status-disputed"
+            disabled={action.isPending}
+            onClick={() => run("cancel")}
+          >
+            <span>Cancel Challenge</span>
           </button>
         )}
       </div>
+
+      {onEitherTeam && resultsOpen && !mySubmitted && notStartedYet && (
+        <div className="font-mono text-xs text-muted">
+          Results open at the scheduled start ({fmtStart(match.scheduled_at)}).
+        </div>
+      )}
 
       {/* ---- Report score form (toggled) ---- */}
       {canReport && showReport && <ResultSubmitForm match={match} />}
@@ -187,7 +216,11 @@ export default function MatchDetail() {
             onChange={(e) => setDisputeReason(e.target.value)}
           />
           <div className="flex gap-2">
-            <button className="btn btn-accent" onClick={fileDispute} disabled={dispute.isPending}>
+            <button
+              className="btn btn-accent"
+              onClick={fileDispute}
+              disabled={dispute.isPending || disputeReason.trim().length < 3}
+            >
               <span>Submit Dispute</span>
             </button>
             <button className="btn btn-ghost" onClick={() => setShowDispute(false)}>
@@ -367,7 +400,7 @@ function TeamPanel({
         </Link>
         <div className="flex gap-4 font-mono text-xs uppercase tracking-[0.1em] text-muted">
           <span>
-            Rank: <span className="text-paper">{rating ?? "N/A"}</span>
+            Rating: <span className="text-paper">{rating ?? "N/A"}</span>
           </span>
           <span>
             <span className="text-paper">{wins ?? 0}</span>W ·{" "}

@@ -8,8 +8,10 @@ import {
 } from "@/api/hooks";
 import { useAuth } from "@/store/auth";
 import { errMessage } from "@/api/client";
-import { ErrorNote, SectionLabel, Skeleton, Th } from "@/components/primitives";
+import { EmptyState, ErrorNote, SectionLabel, Skeleton, Th } from "@/components/primitives";
+import { canManageTeam } from "@/lib/teams";
 import type { OpenChallenge } from "@shared/types";
+import { fmtDateTime } from "@/lib/format";
 
 // Competitive game modes a poster can pick for a match-finder challenge.
 export const GAME_MODES = [
@@ -36,22 +38,28 @@ export default function MatchFinder() {
   const [showPost, setShowPost] = useState(false);
   const [err, setErr] = useState("");
 
-  const [minRating, setMinRating] = useState(0);
-  const [maxRating, setMaxRating] = useState(9999);
-  const filtered = useMemo(
-    () =>
-      (challenges ?? []).filter(
-        (c) => (c.team_rating ?? 1000) >= minRating && (c.team_rating ?? 1000) <= maxRating
-      ),
-    [challenges, minRating, maxRating]
-  );
+  // Empty input = no bound (instead of snapping to a default mid-typing).
+  const [minRating, setMinRating] = useState("");
+  const [maxRating, setMaxRating] = useState("");
+  const filtered = useMemo(() => {
+    const lo = minRating === "" ? -Infinity : Number(minRating);
+    const hi = maxRating === "" ? Infinity : Number(maxRating);
+    return (challenges ?? []).filter(
+      (c) => (c.team_rating ?? 1000) >= lo && (c.team_rating ?? 1000) <= hi
+    );
+  }, [challenges, minRating, maxRating]);
 
-  const accptTeam = myTeams[0];
+  // Only a team enrolled on this ladder, where the user is owner/captain, can
+  // post or accept here — the server rejects anything else.
+  const enrolledIds = new Set((ladder?.standings ?? []).map((s) => s.team_id));
+  const eligibleTeams = myTeams.filter((t) => enrolledIds.has(t.id) && canManageTeam(t));
+  const [pickedTeamId, setPickedTeamId] = useState<number | null>(null);
+  const accptTeam = eligibleTeams.find((t) => t.id === pickedTeamId) ?? eligibleTeams[0];
 
   const doAccept = async (c: OpenChallenge) => {
     setErr("");
     if (!accptTeam) {
-      setErr("You need a team to accept challenges");
+      setErr("You need to captain a team enrolled in this ladder to accept challenges");
       return;
     }
     try {
@@ -72,9 +80,30 @@ export default function MatchFinder() {
           </h1>
         </div>
         {accptTeam ? (
-          <button className="btn btn-accent" onClick={() => setShowPost((v) => !v)}>
-            {showPost ? "Close" : "Post Availability"}
-          </button>
+          <div className="flex items-center gap-2">
+            {eligibleTeams.length > 1 && (
+              <select
+                className="input w-auto"
+                value={accptTeam.id}
+                onChange={(e) => setPickedTeamId(Number(e.target.value))}
+                aria-label="Act as team"
+              >
+                {eligibleTeams.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    [{t.tag}] {t.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button className="btn btn-accent" onClick={() => setShowPost((v) => !v)}>
+              {showPost ? "Close" : "Post Availability"}
+            </button>
+          </div>
+        ) : myTeams.length > 0 ? (
+          // Has a team, but none that's enrolled here and captained by this user.
+          <Link to={`/ladders/${ladderId}`} className="btn btn-ghost">
+            <span>Enroll a Team to Post</span>
+          </Link>
         ) : user ? (
           // Posting (and accepting) requires a team — send team-less users to create one.
           <Link to="/teams/create" className="btn btn-accent">
@@ -119,7 +148,7 @@ export default function MatchFinder() {
           <input
             type="number"
             value={minRating}
-            onChange={(e) => setMinRating(Number(e.target.value) || 0)}
+            onChange={(e) => setMinRating(e.target.value)}
             className="w-24 border-2 border-line bg-ink px-2 py-1 text-paper focus:border-accent focus:outline-none"
           />
         </label>
@@ -128,7 +157,7 @@ export default function MatchFinder() {
           <input
             type="number"
             value={maxRating}
-            onChange={(e) => setMaxRating(Number(e.target.value) || 9999)}
+            onChange={(e) => setMaxRating(e.target.value)}
             className="w-24 border-2 border-line bg-ink px-2 py-1 text-paper focus:border-accent focus:outline-none"
           />
         </label>
@@ -137,9 +166,9 @@ export default function MatchFinder() {
       {isLoading ? (
         <Skeleton className="h-40" />
       ) : filtered.length === 0 ? (
-        <div className="border border-line bg-surface px-4 py-10 text-center font-mono text-xs text-muted">
+        <EmptyState>
           No open challenges. Post your availability to get matches.
-        </div>
+        </EmptyState>
       ) : (
         <div className="overflow-x-auto border border-line">
           <table className="w-full border-collapse text-sm">
@@ -157,6 +186,7 @@ export default function MatchFinder() {
             <tbody className="font-mono">
               {filtered.map((c) => {
                 const mine = myTeamIds.has(c.team_id);
+                const canCancel = myTeams.some((t) => t.id === c.team_id && canManageTeam(t));
                 return (
                   <tr
                     key={c.id}
@@ -176,10 +206,11 @@ export default function MatchFinder() {
                       {c.map_set?.length ? c.map_set.join(", ") : "veto"}
                     </td>
                     <td className="px-3 py-2 text-[11px] text-muted">
-                      {c.scheduled_at ? c.scheduled_at.slice(5, 16).replace("T", " ") : "ASAP"}
+                      {c.scheduled_at ? fmtDateTime(c.scheduled_at) : "ASAP"}
                     </td>
                     <td className="px-3 py-2 text-right">
                       {mine ? (
+                        canCancel && (
                         <button
                           className="btn btn-danger btn-sm"
                           disabled={cancel.isPending}
@@ -187,6 +218,7 @@ export default function MatchFinder() {
                         >
                           <span>Cancel</span>
                         </button>
+                        )
                       ) : (
                         <button
                           className="btn btn-accent btn-sm"
@@ -290,7 +322,9 @@ function PostForm({
           <input
             type="number"
             value={ttl}
-            onChange={(e) => setTtl(Number(e.target.value) || 30)}
+            min={5}
+            max={180}
+            onChange={(e) => setTtl(Number(e.target.value))}
             className="input mt-1"
           />
         </label>
@@ -332,7 +366,8 @@ function PostForm({
               game_mode: gameMode || undefined,
               map_set: maps.length ? maps : undefined,
               scheduled_at: scheduled ? new Date(scheduled).toISOString() : undefined,
-              ttl_minutes: ttl,
+              // Server accepts 5–180 minutes.
+              ttl_minutes: Math.min(180, Math.max(5, Math.round(ttl) || 30)),
             })
           }
         >

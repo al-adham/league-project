@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useSeasons, useSeasonRecords } from "@/api/hooks";
-import { SectionLabel, Skeleton, Th } from "@/components/primitives";
+import { EmptyState, SectionLabel, Skeleton, Th } from "@/components/primitives";
 import type { SeasonRecord } from "@shared/types";
 
 export default function Seasons() {
@@ -52,10 +52,10 @@ export default function Seasons() {
       </div>
 
       {byLadder.length === 0 ? (
-        <div className="border border-line bg-surface px-4 py-10 text-center font-mono text-xs text-muted">
+        <EmptyState>
           No finalized records for this season yet. Records are written when a
           season ends.
-        </div>
+        </EmptyState>
       ) : (
         byLadder.map((ladder) => (
           <div key={ladder.name} className="mb-8">

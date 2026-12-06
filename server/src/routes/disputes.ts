@@ -1,13 +1,13 @@
 import { Router } from "express";
 import { z } from "zod";
 import type { RowDataPacket } from "mysql2";
-import { execute, query, queryOne } from "../db/pool.js";
+import { execute, queryOne } from "../db/pool.js";
 import { authMiddleware, optionalAuthMiddleware } from "../middleware/auth.js";
 import { validateBody } from "../middleware/validate.js";
 import { asyncHandler, badRequest, forbidden, notFound } from "../util/http.js";
 import { getMemberRole } from "../services/teams.js";
 import { canVote, voteTally } from "../services/disputes.js";
-import { httpUrl } from "../util/zod.js";
+import { proofUrl } from "../util/zod.js";
 
 const router = Router();
 
@@ -83,7 +83,7 @@ router.post(
 // Opposing team posts their response + proof.
 const respondSchema = z.object({
   response: z.string().min(3).max(2000),
-  proof_url: httpUrl(500).optional(),
+  proof_url: proofUrl(500).optional(),
 });
 router.post(
   "/:id/respond",
@@ -93,11 +93,12 @@ router.post(
     const id = Number(req.params.id);
     const userId = req.user!.sub;
     const dispute = await queryOne<RowDataPacket>(
-      `SELECT d.filed_by_team_id, m.challenger_team_id, m.challenged_team_id
+      `SELECT d.filed_by_team_id, d.status, m.challenger_team_id, m.challenged_team_id
        FROM disputes d JOIN matches m ON m.id = d.match_id WHERE d.id = :id`,
       { id }
     );
     if (!dispute) throw notFound("Dispute not found");
+    if (dispute.status === "resolved") throw badRequest("This dispute is already resolved");
     const opponentTeam =
       dispute.filed_by_team_id === dispute.challenger_team_id
         ? dispute.challenged_team_id

@@ -11,12 +11,6 @@ export async function getActiveSeason(): Promise<SeasonRow | null> {
   );
 }
 
-/** Active-season id or null — convenience for binding new enrollments. */
-export async function getActiveSeasonId(): Promise<number | null> {
-  const s = await getActiveSeason();
-  return s?.id ?? null;
-}
-
 /**
  * True when the active season's roster_lock_at has passed. During lock, teams
  * enrolled in active ladders cannot change their roster (see assertRosterUnlocked).

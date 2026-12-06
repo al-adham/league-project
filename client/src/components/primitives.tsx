@@ -77,3 +77,33 @@ export function ErrorNote({ message }: { message: string }) {
     </div>
   );
 }
+
+/**
+ * Labelled form/info group. A div, not a <label>: some fields wrap groups of
+ * buttons, and a label forwards clicks on its caption to the first button.
+ */
+export function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <div className="mb-1 font-mono text-[10px] uppercase tracking-[0.2em] text-muted">{label}</div>
+      {children}
+    </div>
+  );
+}
+
+/** Bordered "nothing here yet" panel. Pass padding/grid classes via className. */
+export function EmptyState({
+  children,
+  className = "py-10",
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`border border-line bg-surface px-4 text-center font-mono text-xs text-muted ${className}`}
+    >
+      {children}
+    </div>
+  );
+}

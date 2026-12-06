@@ -8,12 +8,15 @@ import {
   useMe,
 } from "@/api/hooks";
 import { useAuth } from "@/store/auth";
+import { errMessage } from "@/api/client";
 import { StandingsTable } from "@/components/StandingsTable";
 import { SeasonPicker } from "@/components/SeasonPicker";
 import { MatchCard } from "@/components/MatchCard";
-import { SectionLabel, Skeleton } from "@/components/primitives";
+import { EmptyState, SectionLabel, Skeleton } from "@/components/primitives";
 import { GameIcon } from "@/components/GameIcon";
 import { CreateMatchWizard } from "@/components/CreateMatchWizard";
+import { canManageTeam } from "@/lib/teams";
+import { parseRuleset, regionLabel } from "@/lib/format";
 
 export default function LadderDetail() {
   const { id } = useParams();
@@ -28,19 +31,16 @@ export default function LadderDetail() {
   const [showWizard, setShowWizard] = useState(false);
 
   const enrolledTeamIds = new Set((ladder?.standings ?? []).map((s) => s.team_id));
-  const myTeams = me?.teams ?? [];
+  // Creating matches and enrolling are owner/captain actions server-side.
+  const myTeams = (me?.teams ?? []).filter(canManageTeam);
   const myEnrolledTeam = myTeams.find((t) => enrolledTeamIds.has(t.id));
   const myUnenrolledTeam = myTeams.find((t) => !enrolledTeamIds.has(t.id));
+  const onAnyTeam = (me?.teams ?? []).length > 0;
 
   if (isLoading) return <Skeleton className="h-64" />;
   if (!ladder) return <div className="font-mono text-muted">Ladder not found.</div>;
 
-  let ruleset: Record<string, unknown> | null = null;
-  try {
-    ruleset = ladder.ruleset ? JSON.parse(ladder.ruleset) : null;
-  } catch {
-    ruleset = null;
-  }
+  const ruleset = parseRuleset(ladder);
 
   return (
     <div>
@@ -75,6 +75,10 @@ export default function LadderDetail() {
             >
               {join.isPending ? "Joining…" : `Enroll [${myUnenrolledTeam.tag}]`}
             </button>
+          ) : user && onAnyTeam ? (
+            <div className="max-w-[12rem] font-mono text-[10px] uppercase tracking-[0.1em] text-muted">
+              Ask your team owner or captain to enroll / create matches.
+            </div>
           ) : user ? (
             <Link to="/teams/create" className="btn btn-accent">
               <span>Create a Team</span>
@@ -83,6 +87,11 @@ export default function LadderDetail() {
             <Link to="/login" className="btn btn-ghost">
               <span>Login to Compete</span>
             </Link>
+          )}
+          {join.isError && (
+            <div className="max-w-[14rem] font-mono text-[10px] text-status-disputed">
+              {errMessage(join.error)}
+            </div>
           )}
         </div>
       </div>
@@ -102,7 +111,7 @@ export default function LadderDetail() {
           <RulePanel title="Match Settings" defaultOpen>
             <RuleRow k="Game" v={ladder.game} />
             <RuleRow k="Platform" v={ladder.platform} />
-            <RuleRow k="Region" v={ladder.region === "EU" ? "Europe" : ladder.region === "NA" ? "North America" : "—"} />
+            <RuleRow k="Region" v={regionLabel(ladder.region)} />
             <RuleRow k="Bracket" v={ladder.mode} />
             {ladder.format && <RuleRow k="Game mode" v={ladder.format} />}
           </RulePanel>
@@ -140,9 +149,9 @@ export default function LadderDetail() {
             <MatchCard key={m.id} match={m} />
           ))}
           {(matches ?? []).length === 0 && (
-            <div className="md:col-span-2 border border-line bg-surface px-4 py-8 text-center font-mono text-xs text-muted">
+            <EmptyState className="md:col-span-2 py-8">
               No matches yet.
-            </div>
+            </EmptyState>
           )}
         </div>
       </div>

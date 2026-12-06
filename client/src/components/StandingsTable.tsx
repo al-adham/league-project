@@ -1,13 +1,14 @@
 import { Link } from "react-router-dom";
 import type { LadderStanding } from "@shared/types";
 import { RatingDelta, Th } from "./primitives";
+import { EmptyState } from "@/components/primitives";
 
 export function StandingsTable({ standings }: { standings: LadderStanding[] }) {
   if (standings.length === 0) {
     return (
-      <div className="border border-line bg-surface px-4 py-10 text-center font-mono text-xs text-muted">
+      <EmptyState>
         No teams enrolled yet.
-      </div>
+      </EmptyState>
     );
   }
   return (

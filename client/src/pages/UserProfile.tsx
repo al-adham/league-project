@@ -1,6 +1,6 @@
 import { Link, useParams } from "react-router-dom";
 import { useUserProfile } from "@/api/hooks";
-import { SectionLabel, Skeleton } from "@/components/primitives";
+import { EmptyState, SectionLabel, Skeleton } from "@/components/primitives";
 import { BadgeChip, RankBadge, TrophyChip } from "@/components/ProgressionBits";
 import type { RankProgress, Team, User, UserBadge, UserTrophy } from "@shared/types";
 
@@ -97,9 +97,9 @@ export default function UserProfile() {
           </Link>
         ))}
         {(!user.teams || user.teams.length === 0) && (
-          <div className="md:col-span-2 border border-line bg-surface px-4 py-8 text-center font-mono text-xs text-muted">
+          <EmptyState className="md:col-span-2 py-8">
             Not on any teams.
-          </div>
+          </EmptyState>
         )}
       </div>
 

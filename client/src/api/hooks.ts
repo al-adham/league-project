@@ -3,20 +3,27 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { api } from "./client";
 import { useAuth } from "@/store/auth";
 import type {
+  ActiveXpEvent,
   AuthResponse,
-  ChallengeBody,
   CreateTeamBody,
+  CreditTransaction,
+  Dispute,
+  DisputeVoteTally,
   Ladder,
   LadderStanding,
+  LeaderboardRow,
   LoginBody,
   Match,
   MatchPlayer,
   MatchResult,
   Notification,
   OpenChallenge,
+  PotwAward,
+  PremiumStatus,
   RegisterBody,
   ScoreboardAnalysis,
   Season,
@@ -26,7 +33,13 @@ import type {
   TeamInvite,
   TeamMember,
   User,
+  XpEvent,
 } from "@shared/types";
+
+/** Invalidate several query keys at once. */
+function refresh(qc: QueryClient, ...keys: QueryKey[]): void {
+  for (const queryKey of keys) qc.invalidateQueries({ queryKey });
+}
 
 interface VetoView {
   state: "none" | "in_progress" | "complete";
@@ -93,7 +106,7 @@ export function useUpdateMe() {
     ) => (await api.patch<User>("/users/me", body)).data,
     onSuccess: (u) => {
       setUser(u);
-      qc.invalidateQueries({ queryKey: ["me"] });
+      refresh(qc, ["me"]);
     },
   });
 }
@@ -109,7 +122,7 @@ function useUploadPhoto(path: string) {
     },
     onSuccess: (u) => {
       setUser(u);
-      qc.invalidateQueries({ queryKey: ["me"] });
+      refresh(qc, ["me"]);
     },
   });
 }
@@ -143,7 +156,7 @@ export function useCreateTeam() {
   return useMutation({
     mutationFn: async (body: CreateTeamBody) =>
       (await api.post<Team>("/teams", body)).data,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["me"] }),
+    onSuccess: () => refresh(qc, ["me"]),
   });
 }
 
@@ -166,10 +179,7 @@ export function useRespondInvite() {
   return useMutation({
     mutationFn: async ({ id, action }: { id: number; action: "accept" | "decline" }) =>
       (await api.post(`/teams/invites/${id}/${action}`)).data,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["invites"] });
-      qc.invalidateQueries({ queryKey: ["me"] });
-    },
+    onSuccess: () => refresh(qc, ["invites"], ["me"]),
   });
 }
 
@@ -178,7 +188,7 @@ export function useKickMember(teamId: number) {
   return useMutation({
     mutationFn: async (userId: number) =>
       (await api.delete(`/teams/${teamId}/members/${userId}`)).data,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["team", teamId] }),
+    onSuccess: () => refresh(qc, ["team", teamId]),
   });
 }
 
@@ -272,11 +282,7 @@ export function useAdminSeasons() {
 
 export function useSeasonAdminActions() {
   const qc = useQueryClient();
-  const invalidate = () => {
-    qc.invalidateQueries({ queryKey: ["admin", "seasons"] });
-    qc.invalidateQueries({ queryKey: ["seasons"] });
-    qc.invalidateQueries({ queryKey: ["season", "active"] });
-  };
+  const invalidate = () => refresh(qc, ["admin", "seasons"], ["seasons"], ["season", "active"]);
   return {
     create: useMutation({
       mutationFn: async (body: CreateSeasonBody) =>
@@ -295,7 +301,7 @@ export function useSeasonAdminActions() {
       mutationFn: async (id: number) => (await api.post(`/admin/seasons/${id}/end`)).data,
       onSuccess: () => {
         invalidate();
-        qc.invalidateQueries({ queryKey: ["standings"] });
+        refresh(qc, ["standings"]);
       },
     }),
   };
@@ -306,7 +312,7 @@ export function useJoinLadder(ladderId: number) {
   return useMutation({
     mutationFn: async (teamId: number) =>
       (await api.post(`/ladders/${ladderId}/join`, { team_id: teamId })).data,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["ladder", ladderId] }),
+    onSuccess: (_d, teamId) => refresh(qc, ["ladder", ladderId], ["standings", ladderId], ["team", teamId]),
   });
 }
 
@@ -337,7 +343,7 @@ interface PostOpenChallengeBody {
 
 export function useOpenChallengeActions(ladderId: number) {
   const qc = useQueryClient();
-  const invalidate = () => qc.invalidateQueries({ queryKey: ["open-challenges", ladderId] });
+  const invalidate = () => refresh(qc, ["open-challenges", ladderId]);
   return {
     post: useMutation({
       mutationFn: async (body: PostOpenChallengeBody) =>
@@ -350,7 +356,7 @@ export function useOpenChallengeActions(ladderId: number) {
           .data,
       onSuccess: () => {
         invalidate();
-        qc.invalidateQueries({ queryKey: ["matches"] });
+        refresh(qc, ["matches"], ["ladder", ladderId]);
       },
     }),
     cancel: useMutation({
@@ -367,7 +373,8 @@ export function useVeto(matchId: number, poll = true) {
     queryKey: ["veto", matchId],
     queryFn: async () => (await api.get<VetoView>(`/matches/${matchId}/veto`)).data,
     enabled: !!matchId,
-    refetchInterval: poll ? 2_000 : false,
+    // Poll only while the veto is live; a finished (or absent) veto never changes.
+    refetchInterval: (q) => (poll && q.state.data?.state !== "complete" ? 2_000 : false),
   });
 }
 
@@ -379,16 +386,11 @@ export function useBanMap(matchId: number) {
         team_id: teamId,
         map_name: mapName,
       })).data,
-    onSuccess: (data) => qc.setQueryData(["veto", matchId], data),
-  });
-}
-
-export function useSetLineup(matchId: number) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ teamId, lineup }: { teamId: number; lineup: number[] }) =>
-      (await api.post(`/matches/${matchId}/lineup`, { team_id: teamId, lineup })).data,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["match", matchId] }),
+    onSuccess: (data) => {
+      qc.setQueryData(["veto", matchId], data);
+      // A finished veto locks the match's map_set.
+      refresh(qc, ["match", matchId]);
+    },
   });
 }
 
@@ -424,24 +426,12 @@ export function useMatch(id: number) {
   });
 }
 
-export function useChallenge() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (body: ChallengeBody) =>
-      (await api.post<Match>("/matches/challenge", body)).data,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["matches"] }),
-  });
-}
-
 export function useMatchAction(matchId: number) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (action: "accept" | "decline" | "cancel") =>
       (await api.post(`/matches/${matchId}/${action}`)).data,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["match", matchId] });
-      qc.invalidateQueries({ queryKey: ["matches"] });
-    },
+    onSuccess: () => refresh(qc, ["match", matchId], ["matches"], ["veto", matchId]),
   });
 }
 
@@ -461,10 +451,7 @@ export function useSubmitResult(matchId: number) {
   return useMutation({
     mutationFn: async (body: SubmitResultBody) =>
       (await api.post(`/matches/${matchId}/submit-result`, body)).data,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["match", matchId] });
-      qc.invalidateQueries({ queryKey: ["matches"] });
-    },
+    onSuccess: () => refresh(qc, ["match", matchId], ["matches"]),
   });
 }
 
@@ -473,13 +460,11 @@ export function useDispute(matchId: number) {
   return useMutation({
     mutationFn: async (body: { reason: string; proof_url?: string }) =>
       (await api.post(`/matches/${matchId}/dispute`, body)).data,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["match", matchId] }),
+    onSuccess: () => refresh(qc, ["match", matchId], ["matches"]),
   });
 }
 
 // ---------- Disputes v2 ----------
-
-import type { Dispute, DisputeVoteTally } from "@shared/types";
 
 export function useDisputeTicket(id: number) {
   return useQuery({
@@ -493,7 +478,7 @@ export function useDisputeTicket(id: number) {
 
 export function useDisputeActions(disputeId: number) {
   const qc = useQueryClient();
-  const invalidate = () => qc.invalidateQueries({ queryKey: ["dispute", disputeId] });
+  const invalidate = () => refresh(qc, ["dispute", disputeId]);
   return {
     vote: useMutation({
       mutationFn: async (teamId: number) =>
@@ -536,10 +521,7 @@ export function useResolveDispute() {
           staff_notes: staffNotes,
         })
       ).data,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin", "disputes"] });
-      qc.invalidateQueries({ queryKey: ["matches"] });
-    },
+    onSuccess: (_d, { id }) => refresh(qc, ["admin", "disputes"], ["dispute", id], ["match"], ["matches"]),
   });
 }
 
@@ -575,10 +557,7 @@ export function useChangeUsername() {
   return useMutation({
     mutationFn: async (username: string) =>
       (await api.post<{ username: string; cost: number }>("/users/me/username", { username })).data,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["me"] });
-      qc.invalidateQueries({ queryKey: ["billing"] });
-    },
+    onSuccess: () => refresh(qc, ["me"], ["billing"]),
   });
 }
 
@@ -587,10 +566,7 @@ export function useResetRecord() {
   return useMutation({
     mutationFn: async (teamId: number) =>
       (await api.post(`/teams/${teamId}/record-reset`)).data,
-    onSuccess: (_d, teamId) => {
-      qc.invalidateQueries({ queryKey: ["team", teamId] });
-      qc.invalidateQueries({ queryKey: ["billing"] });
-    },
+    onSuccess: (_d, teamId) => refresh(qc, ["team", teamId], ["billing"]),
   });
 }
 
@@ -612,13 +588,11 @@ export function useReadNotifications() {
       id
         ? api.post(`/notifications/read/${id}`)
         : api.post("/notifications/read-all"),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["notifications"] }),
+    onSuccess: () => refresh(qc, ["notifications"]),
   });
 }
 
 // ---------- Leaderboards & progression ----------
-
-import type { LeaderboardRow, PotwAward } from "@shared/types";
 
 export function useLeaderboard(tab: string, seasonId?: number | null, page = 1) {
   return useQuery({
@@ -662,10 +636,7 @@ export function usePinTrophy() {
   return useMutation({
     mutationFn: async (userTrophyId: number) =>
       (await api.post(`/users/me/trophies/${userTrophyId}/pin`)).data,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["me"] });
-      qc.invalidateQueries({ queryKey: ["user"] });
-    },
+    onSuccess: () => refresh(qc, ["me"], ["user"]),
   });
 }
 
@@ -674,22 +645,11 @@ export function useEquipBadge() {
   return useMutation({
     mutationFn: async ({ badgeId, slot }: { badgeId: number; slot: number | null }) =>
       (await api.post(`/users/me/badges/${badgeId}/equip`, { slot })).data,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["me"] });
-      qc.invalidateQueries({ queryKey: ["user"] });
-    },
+    onSuccess: () => refresh(qc, ["me"], ["user"]),
   });
 }
 
 // ---------- Economy: billing, credits, presets, xp events ----------
-
-import type {
-  ActiveXpEvent,
-  CreditTransaction,
-  MatchPreset,
-  PremiumStatus,
-  XpEvent,
-} from "@shared/types";
 
 interface BillingStatus {
   premium: PremiumStatus;
@@ -707,10 +667,7 @@ export function useBilling() {
 
 export function useBillingActions() {
   const qc = useQueryClient();
-  const invalidate = () => {
-    qc.invalidateQueries({ queryKey: ["billing"] });
-    qc.invalidateQueries({ queryKey: ["me"] });
-  };
+  const invalidate = () => refresh(qc, ["billing"], ["me"]);
   return {
     checkout: useMutation({
       mutationFn: async (credits: number) => (await api.post("/billing/checkout", { credits })).data,
@@ -740,29 +697,6 @@ export function useActiveXpEvent() {
   });
 }
 
-export function usePresets() {
-  return useQuery({
-    queryKey: ["presets"],
-    queryFn: async () => (await api.get<MatchPreset[]>("/presets")).data,
-  });
-}
-
-export function usePresetActions() {
-  const qc = useQueryClient();
-  const invalidate = () => qc.invalidateQueries({ queryKey: ["presets"] });
-  return {
-    create: useMutation({
-      mutationFn: async (body: Partial<MatchPreset> & { name: string }) =>
-        (await api.post("/presets", body)).data,
-      onSuccess: invalidate,
-    }),
-    remove: useMutation({
-      mutationFn: async (id: number) => (await api.delete(`/presets/${id}`)).data,
-      onSuccess: invalidate,
-    }),
-  };
-}
-
 export function useAdminEvents() {
   return useQuery({
     queryKey: ["admin", "events"],
@@ -772,10 +706,7 @@ export function useAdminEvents() {
 
 export function useAdminEventActions() {
   const qc = useQueryClient();
-  const invalidate = () => {
-    qc.invalidateQueries({ queryKey: ["admin", "events"] });
-    qc.invalidateQueries({ queryKey: ["xp-event", "active"] });
-  };
+  const invalidate = () => refresh(qc, ["admin", "events"], ["xp-event", "active"]);
   return {
     create: useMutation({
       mutationFn: async (body: {

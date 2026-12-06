@@ -4,20 +4,22 @@ import { useAuth } from "@/store/auth";
 import { errMessage } from "@/api/client";
 import { useState } from "react";
 import { ErrorNote, SectionLabel, Skeleton } from "@/components/primitives";
+import { canManageTeam } from "@/lib/teams";
 
 export default function VetoRoom() {
   const { id } = useParams();
   const matchId = Number(id);
   const user = useAuth((s) => s.user);
   const { data: match } = useMatch(matchId);
-  const { data: veto, isLoading } = useVeto(matchId, true);
+  const { data: veto, isLoading, isError } = useVeto(matchId, true);
   const { data: me } = useMe(!!user);
   const ban = useBanMap(matchId);
   const [err, setErr] = useState("");
 
+  if (isError) return <div className="font-mono text-muted">Match not found.</div>;
   if (isLoading || !veto) return <Skeleton className="h-64" />;
 
-  const myTeamIds = new Set((me?.teams ?? []).map((t) => t.id));
+  const myTeamIds = new Set((me?.teams ?? []).filter(canManageTeam).map((t) => t.id));
   const inMatch = match
     ? [match.challenger_team_id, match.challenged_team_id].filter((t) => myTeamIds.has(t))
     : [];
@@ -78,7 +80,7 @@ export default function VetoRoom() {
           return (
             <button
               key={m}
-              disabled={isBanned || !isMyTurn}
+              disabled={isBanned || !isMyTurn || ban.isPending}
               onClick={() => doBan(m)}
               className={`relative border-2 px-3 py-6 text-center font-mono text-sm uppercase tracking-wider transition-colors ${
                 isBanned

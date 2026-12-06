@@ -5,8 +5,6 @@ import { useAuth } from "@/store/auth";
 import { useRealtime } from "@/api/realtime";
 import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
-import { ChallengeModal } from "@/components/ChallengeModal";
-import { useUI } from "@/store/ui";
 import { LoadingScreen } from "@/components/hud/LoadingScreen";
 import { ScrollProgress } from "@/components/hud/ScrollProgress";
 
@@ -63,8 +61,12 @@ export default function App() {
       try {
         const res = await axios.post("/api/auth/refresh", null, { withCredentials: true });
         if (active) setAuth(res.data.accessToken, res.data.user);
-      } catch {
-        if (active && !user) clear();
+      } catch (err) {
+        // The refresh cookie is gone or expired: drop the persisted user too,
+        // otherwise the UI shows a "logged in" user whose every request 401s.
+        // A network/server error keeps the session to retry later.
+        const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+        if (active && (status === 401 || status === 403 || !user)) clear();
       } finally {
         if (active) setBooting(false);
       }
@@ -193,7 +195,6 @@ export default function App() {
         </ErrorBoundary>
       </main>
       <Footer />
-      <GlobalModals />
     </div>
   );
 }
@@ -204,10 +205,4 @@ function RoutedGameSwitcher() {
   const { pathname } = useLocation();
   if (pathname !== "/" && pathname !== "/ladders") return null;
   return <GameSwitcher />;
-}
-
-function GlobalModals() {
-  const modal = useUI((s) => s.modal);
-  if (modal === "challenge") return <ChallengeModal />;
-  return null;
 }

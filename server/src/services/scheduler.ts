@@ -5,6 +5,7 @@ import { autoAdvanceExpiredVetos } from "./veto.js";
 import { runPlayerOfWeek } from "./potw.js";
 import { sweepDisputeVotes } from "./disputes.js";
 import { notifyTeam } from "./notifications.js";
+import { opponentOf } from "./matchSides.js";
 
 const RESULT_WINDOW_HOURS = 3;
 const WARN_MINUTES = 30;
@@ -52,10 +53,7 @@ export async function sweepForfeits(): Promise<{ forfeited: number; cancelled: n
 
       if (results.length === 1) {
         const submitter = results[0].submitting_team_id as number;
-        const noShow =
-          submitter === match.challenger_team_id
-            ? match.challenged_team_id
-            : match.challenger_team_id;
+        const noShow = opponentOf(match, submitter);
         await forfeitMatch(conn, match, noShow, "result_no_submit");
         forfeited++;
       } else {
@@ -88,13 +86,13 @@ async function sweepWarnings(): Promise<void> {
        AND NOW() <  (scheduled_at + INTERVAL ${RESULT_WINDOW_HOURS} HOUR)`
   );
   for (const m of due) {
-    // Claim the flag first so a crash mid-notify can't double-send next tick.
-    const result = await query<RowDataPacket>(
-      `SELECT 1 FROM matches WHERE id = :id AND warning_sent = FALSE`,
+    // Claim the flag first (atomically) so a crash mid-notify or an
+    // overlapping tick can't double-send.
+    const claim = await execute(
+      `UPDATE matches SET warning_sent = TRUE WHERE id = :id AND warning_sent = FALSE`,
       { id: m.id }
     );
-    if (result.length === 0) continue;
-    await execute(`UPDATE matches SET warning_sent = TRUE WHERE id = :id`, { id: m.id });
+    if (claim.affectedRows === 0) continue;
     for (const teamId of [m.challenger_team_id, m.challenged_team_id]) {
       await notifyTeam(teamId, "result_submitted", {
         match_id: m.id,
@@ -117,11 +115,6 @@ export function startScheduler(): void {
       await sweepDisputeVotes();
       // Player of the Week runs on Mondays (idempotent per ISO week).
       if (new Date().getUTCDay() === 1) await runPlayerOfWeek();
-      // Reset premium free double-XP allowance on the 1st of each month.
-      if (new Date().getUTCDate() === 1)
-        await query(
-          `UPDATE users SET premium_double_xp_used = FALSE WHERE premium_double_xp_used = TRUE`
-        );
     } catch (err) {
       console.error("[scheduler] tick failed:", err);
     }

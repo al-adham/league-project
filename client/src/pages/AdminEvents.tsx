@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useAdminEvents, useAdminEventActions } from "@/api/hooks";
 import { useAuth } from "@/store/auth";
 import { errMessage } from "@/api/client";
-import { ErrorNote, SectionLabel, Skeleton, Th } from "@/components/primitives";
+import { ErrorNote, Field, SectionLabel, Skeleton, Th } from "@/components/primitives";
 
 export default function AdminEvents() {
   const user = useAuth((s) => s.user);
@@ -20,6 +20,15 @@ export default function AdminEvents() {
 
   const submit = async () => {
     setErr("");
+    // new Date("").toISOString() throws "Invalid time value" — validate first.
+    if (!name.trim() || !starts || !ends) {
+      setErr("Name, start and end are required");
+      return;
+    }
+    if (new Date(ends).getTime() <= new Date(starts).getTime()) {
+      setErr("End must be after start");
+      return;
+    }
     try {
       await create.mutateAsync({
         name,
@@ -90,7 +99,7 @@ export default function AdminEvents() {
                     <td className="px-3 py-2 font-bold text-paper">{e.name}</td>
                     <td className="px-3 py-2 text-center text-accent">{e.multiplier}×</td>
                     <td className="px-3 py-2 text-[11px] text-muted">
-                      {e.starts_at.slice(0, 16).replace("T", " ")} → {e.ends_at.slice(0, 16).replace("T", " ")}
+                      {new Date(e.starts_at).toLocaleString()} → {new Date(e.ends_at).toLocaleString()}
                     </td>
                     <td className="px-3 py-2 text-center">
                       {live ? <span className="text-accent">● LIVE</span> : <span className="text-muted">scheduled</span>}
@@ -112,15 +121,6 @@ export default function AdminEvents() {
           </table>
         </div>
       )}
-    </div>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <div className="mb-1 font-mono text-[10px] uppercase tracking-[0.2em] text-muted">{label}</div>
-      {children}
     </div>
   );
 }

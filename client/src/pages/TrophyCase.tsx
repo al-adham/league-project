@@ -1,7 +1,7 @@
 import { Link, useParams } from "react-router-dom";
 import { useEquipBadge, usePinTrophy, useUserProfile } from "@/api/hooks";
 import { useAuth } from "@/store/auth";
-import { SectionLabel, Skeleton } from "@/components/primitives";
+import { EmptyState, SectionLabel, Skeleton } from "@/components/primitives";
 import { TrophyChip } from "@/components/ProgressionBits";
 import type { User, UserBadge, UserTrophy } from "@shared/types";
 
@@ -36,9 +36,9 @@ export default function TrophyCase() {
 
       <SectionLabel>Trophies ({trophies.length})</SectionLabel>
       {trophies.length === 0 ? (
-        <div className="border border-line bg-surface px-4 py-10 text-center font-mono text-xs text-muted">
+        <EmptyState>
           No trophies earned yet.
-        </div>
+        </EmptyState>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
           {trophies.map((t) => (
@@ -65,9 +65,9 @@ export default function TrophyCase() {
       <div className="mt-8">
         <SectionLabel>Badges ({badges.length})</SectionLabel>
         {badges.length === 0 ? (
-          <div className="border border-line bg-surface px-4 py-10 text-center font-mono text-xs text-muted">
+          <EmptyState>
             No badges earned yet.
-          </div>
+          </EmptyState>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
             {badges.map((b) => (

@@ -1,10 +1,18 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useNotifications, useReadNotifications } from "@/api/hooks";
 import type { Notification } from "@shared/types";
 
 function label(n: Notification): string {
-  const p = n.payload ?? {};
+  const p = (n.payload ?? {}) as {
+    won?: boolean;
+    rating_delta?: number;
+    warning?: string;
+    resolved?: boolean;
+    forfeited?: boolean;
+    double_no_show?: boolean;
+    team_name?: string;
+  };
   switch (n.type) {
     case "challenge_received":
       return "You've been challenged";
@@ -13,15 +21,28 @@ function label(n: Notification): string {
     case "challenge_declined":
       return "Your challenge was declined";
     case "result_submitted":
-      return "Opponent submitted a result — submit yours";
-    case "match_completed":
-      return `Match complete (${(p as { won?: boolean }).won ? "WIN" : "LOSS"}, ${
-        (p as { rating_delta?: number }).rating_delta ?? 0
-      } rating)`;
+      // The scheduler reuses this type for the "submit or forfeit" warning.
+      return p.warning ?? "Opponent submitted a result — submit yours";
+    case "match_completed": {
+      const delta = p.rating_delta ?? 0;
+      return `Match complete (${p.won ? "WIN" : "LOSS"}, ${delta > 0 ? "+" : ""}${delta} rating)`;
+    }
     case "match_disputed":
-      return "A match was disputed";
+      return p.resolved
+        ? `Dispute resolved — ${p.won ? "ruled in your favour" : "ruled against you"}`
+        : "A match was disputed";
+    case "match_forfeited":
+      return p.double_no_show
+        ? "Match cancelled — neither team reported"
+        : p.forfeited
+          ? "Your team forfeited a match"
+          : "Opponent forfeited — you win";
+    case "open_challenge_accepted":
+      return "Your open challenge was accepted";
+    case "veto_your_turn":
+      return "Your turn to ban a map";
     case "team_invite":
-      return `Team invite: ${(p as { team_name?: string }).team_name ?? ""}`;
+      return `Team invite: ${p.team_name ?? ""}`;
     case "kicked_from_team":
       return "You were removed from a team";
     default:
@@ -31,6 +52,7 @@ function label(n: Notification): string {
 
 function linkFor(n: Notification): string {
   const p = (n.payload ?? {}) as { match_id?: number };
+  if (p.match_id && n.type === "veto_your_turn") return `/matches/${p.match_id}/veto`;
   if (p.match_id) return `/matches/${p.match_id}`;
   if (n.type === "team_invite") return "/dashboard";
   return "/dashboard";
@@ -38,12 +60,28 @@ function linkFor(n: Notification): string {
 
 export function NotificationBell() {
   const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
   const { data } = useNotifications();
   const read = useReadNotifications();
   const unread = data?.unread ?? 0;
 
+  // Close the dropdown on an outside click or Escape.
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
   return (
-    <div className="relative">
+    <div className="relative" ref={rootRef}>
       <button
         onClick={() => setOpen((o) => !o)}
         className="relative grid h-9 w-9 place-items-center text-paper hover:text-muted"

@@ -2,6 +2,7 @@ import type { RowDataPacket } from "mysql2";
 import { query, queryOne, withTransaction } from "../db/pool.js";
 import { badRequest, notFound } from "../util/http.js";
 import { notifyTeam } from "./notifications.js";
+import { opponentOf } from "./matchSides.js";
 
 const PICK_SECONDS = 60;
 
@@ -132,10 +133,7 @@ export async function banMap(
     );
 
     const nowLive = remainingMaps(pool, [...banned, mapName]);
-    const other =
-      byTeamId === match.challenger_team_id
-        ? match.challenged_team_id
-        : match.challenger_team_id;
+    const other = opponentOf(match, byTeamId);
 
     if (nowLive.length <= match.best_of) {
       await conn.query(
