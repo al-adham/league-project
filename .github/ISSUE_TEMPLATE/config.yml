@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Jira board (main tracker)
+    url: https://youcando569.atlassian.net/jira/software/c/projects/LP/boards/3/backlog
+    about: Stories, bugs and tasks are tracked in Jira. Use these templates only to mirror an issue that already has an LP key.

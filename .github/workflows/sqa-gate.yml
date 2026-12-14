@@ -1,0 +1,73 @@
+# SQA quality gate (SQAP section 8.2). Runs on every PR to main and every push to main.
+# Make these three jobs "required status checks" on main in branch protection:
+#   quality, dependency-audit, sonarcloud
+name: sqa-gate
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: sqa-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: quality (lint, typecheck, tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Lint (fails on any ESLint error)
+        run: npm run lint
+      - name: Typecheck server and client
+        run: npm run typecheck
+      - name: Unit tests with coverage
+        run: npm run test:coverage
+      - name: Upload coverage for SonarCloud
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: server/coverage/lcov.info
+          retention-days: 7
+
+  dependency-audit:
+    name: dependency-audit (no high or critical vulnerabilities)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: npm audit (production dependencies)
+        run: npm audit --omit=dev --audit-level=high
+
+  sonarcloud:
+    name: sonarcloud (quality gate)
+    needs: quality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history so Sonar can tell new code from old
+      - uses: actions/download-artifact@v4
+        with:
+          name: coverage
+          path: server/coverage
+      - name: SonarCloud scan and wait for the quality gate
+        uses: SonarSource/sonarqube-scan-action@v7
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            -Dsonar.qualitygate.wait=true
