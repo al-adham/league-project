@@ -16,9 +16,18 @@
     "migrate": "npm --workspace server run migrate",
     "seed": "npm --workspace server run seed",
     "db:up": "docker compose up -d",
-    "db:down": "docker compose down"
+    "db:down": "docker compose down",
+    "lint": "eslint server/src client/src shared/src",
+    "typecheck": "npm --workspace server run typecheck && npm --workspace client run typecheck",
+    "test": "npm --workspace server run test",
+    "test:coverage": "npm --workspace server run test:coverage"
   },
   "devDependencies": {
-    "concurrently": "^9.1.0"
+    "@eslint/js": "^9.39.5",
+    "concurrently": "^9.1.0",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "globals": "^17.15.0",
+    "typescript-eslint": "^8.76.0"
   }
 }

@@ -25,7 +25,7 @@ router.post(
         sig as string,
         env.stripe.webhookSecret
       );
-    } catch (err) {
+    } catch {
       return res.status(400).json({ error: `Webhook signature verification failed` });
     }
 

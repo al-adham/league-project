@@ -42,7 +42,8 @@ const refreshCookieOpts = {
 };
 
 function publicUser(u: UserRow): User {
-  const { password_hash, ...rest } = u;
+  // Drop the hash so it never reaches a response.
+  const { password_hash: _passwordHash, ...rest } = u;
   return rest;
 }
 

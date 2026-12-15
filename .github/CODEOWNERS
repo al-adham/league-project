@@ -1,0 +1,7 @@
+# Code owners are requested for review automatically on every PR.
+# Add each teammate's GitHub username once they are collaborators, e.g.:
+#   /server/   @al-adham @teammate1
+#   /client/   @teammate2 @teammate3
+#   /.github/  @al-adham
+
+*  @al-adham
