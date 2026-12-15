@@ -9,9 +9,8 @@ on:
   push:
     branches: [main]
 
-permissions:
-  contents: read
-  pull-requests: read
+# No permissions by default; each job asks only for what it needs.
+permissions: {}
 
 concurrency:
   group: sqa-gate-${{ github.ref }}
@@ -21,13 +20,16 @@ jobs:
   quality:
     name: quality (lint, typecheck, tests)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - name: Install (no package install scripts)
+        run: npm ci --ignore-scripts
       - name: Lint (fails on any ESLint error)
         run: npm run lint
       - name: Typecheck server and client
@@ -44,6 +46,8 @@ jobs:
   dependency-audit:
     name: dependency-audit (no high or critical vulnerabilities)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -56,6 +60,9 @@ jobs:
     name: sonarcloud (quality gate)
     needs: quality
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -65,7 +72,7 @@ jobs:
           name: coverage
           path: server/coverage
       - name: SonarCloud scan and wait for the quality gate
-        uses: SonarSource/sonarqube-scan-action@v7
+        uses: SonarSource/sonarqube-scan-action@c7ee0f9df90b7aa20e8dcf9695dcfe2e7da5b4f2 # v7.2.1
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
