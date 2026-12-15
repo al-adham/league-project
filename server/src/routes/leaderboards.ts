@@ -19,6 +19,15 @@ interface Row extends RowDataPacket {
 
 const PAGE_SIZE = 100;
 
+/**
+ * Sort order for rating leaderboards (LP-15 AC3): rating first, then more wins,
+ * then more matches played. Team id last so equal rows keep the same order
+ * across pages instead of shuffling.
+ */
+export function ratingOrderBy(alias: string): string {
+  return `${alias}.rating DESC, ${alias}.wins DESC, (${alias}.wins + ${alias}.losses) DESC, ${alias}.team_id ASC`;
+}
+
 // GET /api/leaderboards?tab=wins|rating|xp|matches&season_id=&page=
 router.get(
   "/",
@@ -44,13 +53,13 @@ router.get(
             `SELECT t.id AS team_id, t.name, t.tag, sr.rating AS value, sr.wins AS secondary
              FROM season_records sr JOIN teams t ON t.id = sr.team_id
              WHERE sr.season_id = :season
-             ORDER BY sr.rating DESC LIMIT :limit OFFSET :offset`,
+             ORDER BY ${ratingOrderBy("sr")} LIMIT :limit OFFSET :offset`,
             { season: seasonId, limit, offset }
           )
         : await query<Row>(
             `SELECT t.id AS team_id, t.name, t.tag, lt.rating AS value, lt.wins AS secondary
              FROM ladder_teams lt JOIN teams t ON t.id = lt.team_id
-             ORDER BY lt.rating DESC LIMIT :limit OFFSET :offset`,
+             ORDER BY ${ratingOrderBy("lt")} LIMIT :limit OFFSET :offset`,
             { limit, offset }
           );
     } else if (tab === "xp") {
