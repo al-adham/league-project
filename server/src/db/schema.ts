@@ -453,4 +453,10 @@ export const schemaStatements: string[] = [
   // seeded into match_players ("who's playing") when the challenge is accepted.
   // ===========================================================================
   `ALTER TABLE open_challenges ADD COLUMN lineup JSON NULL`,
+
+  // ===========================================================================
+  // LP-29 — logout revokes refresh tokens. Each refresh token carries the
+  // user's token_version; logout bumps it, so older tokens stop working.
+  // ===========================================================================
+  `ALTER TABLE users ADD COLUMN token_version INT NOT NULL DEFAULT 0`,
 ];

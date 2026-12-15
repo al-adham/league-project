@@ -30,6 +30,7 @@ const authLimiter = rateLimit({
 
 interface UserRow extends RowDataPacket, User {
   password_hash: string;
+  token_version?: number;
 }
 
 const REFRESH_COOKIE = "lp_refresh";
@@ -43,7 +44,7 @@ const refreshCookieOpts = {
 
 function publicUser(u: UserRow): User {
   // Drop the hash so it never reaches a response.
-  const { password_hash: _passwordHash, ...rest } = u;
+  const { password_hash: _passwordHash, token_version: _tokenVersion, ...rest } = u;
   return rest;
 }
 
@@ -51,13 +52,13 @@ function publicUser(u: UserRow): User {
  * Sign a fresh access token for `pu`, set (rotate) the refresh cookie on `res`,
  * and return the access token. Shared by register/login/refresh.
  */
-function issueSession(res: import("express").Response, pu: User): string {
+function issueSession(res: import("express").Response, pu: User, tokenVersion = 0): string {
   const accessToken = signAccessToken({
     sub: pu.id,
     username: pu.username,
     is_admin: !!pu.is_admin,
   });
-  res.cookie(REFRESH_COOKIE, signRefreshToken(pu.id), refreshCookieOpts);
+  res.cookie(REFRESH_COOKIE, signRefreshToken(pu.id, tokenVersion), refreshCookieOpts);
   return accessToken;
 }
 
@@ -115,7 +116,7 @@ router.post(
     if (!ok) throw unauthorized("Invalid credentials");
 
     const pu = publicUser(user);
-    const accessToken = issueSession(res, pu);
+    const accessToken = issueSession(res, pu, user.token_version ?? 0);
     res.json({ accessToken, user: pu });
   })
 );
@@ -125,7 +126,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const token = req.cookies?.[REFRESH_COOKIE];
     if (!token) throw unauthorized("No refresh token");
-    let payload: { sub: number };
+    let payload: { sub: number; ver: number };
     try {
       payload = verifyRefreshToken(token);
     } catch {
@@ -135,16 +136,31 @@ router.post(
       id: payload.sub,
     });
     if (!user) throw unauthorized("User no longer exists");
+    // A logout since this token was issued bumps token_version (LP-29).
+    if (payload.ver !== (user.token_version ?? 0)) throw unauthorized("Session has ended");
     const pu = publicUser(user);
     // issueSession rotates the refresh cookie too.
-    const accessToken = issueSession(res, pu);
+    const accessToken = issueSession(res, pu, user.token_version ?? 0);
     res.json({ accessToken, user: pu });
   })
 );
 
-router.post("/logout", (_req, res) => {
-  res.clearCookie(REFRESH_COOKIE, { path: "/api/auth" });
-  res.json({ ok: true });
-});
+router.post(
+  "/logout",
+  asyncHandler(async (req, res) => {
+    const token = req.cookies?.[REFRESH_COOKIE];
+    if (token) {
+      try {
+        const { sub } = verifyRefreshToken(token);
+        // Bumping the version kills this refresh token and any copies of it.
+        await execute(`UPDATE users SET token_version = token_version + 1 WHERE id = :id`, { id: sub });
+      } catch {
+        // Expired or tampered cookie: nothing to revoke, just clear it.
+      }
+    }
+    res.clearCookie(REFRESH_COOKIE, { path: "/api/auth" });
+    res.json({ ok: true });
+  })
+);
 
 export default router;
