@@ -29,6 +29,11 @@ import searchRoutes from "./routes/search.js";
 
 const app = express();
 
+// Behind a proxy every request looks like it comes from the proxy, so the login
+// limiter would count all users as one IP. TRUST_PROXY tells Express how many
+// hops to trust when reading X-Forwarded-For.
+if (env.trustProxy > 0) app.set("trust proxy", env.trustProxy);
+
 app.use(
   cors({
     origin: env.clientOrigin,
