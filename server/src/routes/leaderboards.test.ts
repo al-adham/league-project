@@ -51,8 +51,8 @@ describe("GET /api/leaderboards?tab=rating", () => {
       { team_id: 1, name: "Alpha", tag: "ALP", value: 1200, secondary: 9 },
       { team_id: 2, name: "Bravo", tag: "BRV", value: 1200, secondary: 7 },
     ]);
-    const body = await (await fetch(`${base}?tab=rating`)).json();
-    expect(body.rows.map((r: { rank: number; name: string }) => [r.rank, r.name])).toEqual([
+    const body = (await (await fetch(`${base}?tab=rating`)).json()) as { rows: { rank: number; name: string }[] };
+    expect(body.rows.map((r) => [r.rank, r.name])).toEqual([
       [1, "Alpha"],
       [2, "Bravo"],
     ]);
