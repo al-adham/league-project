@@ -93,7 +93,7 @@ describe("refresh token after logout (LP-29, TC-6-02)", () => {
 
   it("never returns password_hash or token_version", async () => {
     const login = await post("/login", { email: user.email, password: "password123" });
-    const body = await login.json();
+    const body = (await login.json()) as { user: Record<string, unknown> };
     expect(body.user).not.toHaveProperty("password_hash");
     expect(body.user).not.toHaveProperty("token_version");
   });
