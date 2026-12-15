@@ -46,6 +46,10 @@ export const env = {
   port: parseInt(process.env.PORT ?? "4000", 10),
   nodeEnv: process.env.NODE_ENV ?? "development",
   clientOrigin: clientOrigin(),
+  // How many reverse proxies sit in front of the server (load balancer, Render,
+  // Nginx...). 0 = none, the client connects directly. Needed so rate limits see
+  // the real client IP instead of the proxy's (LP-30).
+  trustProxy: Math.max(0, parseInt(process.env.TRUST_PROXY ?? "0", 10) || 0),
   // Optional: unset in dev/staging falls back to the instant-grant demo
   // economy (see routes/billing.ts). Set both to take real payments — a
   // secret key without a webhook secret is refused below, since checkout
